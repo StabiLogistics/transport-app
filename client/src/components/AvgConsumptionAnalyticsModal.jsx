@@ -1,0 +1,342 @@
+import React, { useState } from "react";
+import { X, TrendingUp, Truck, Users, Calendar, Filter } from "lucide-react";
+
+export default function AvgConsumptionAnalyticsModal({
+  driverShifts,
+  onClose,
+}) {
+  const [activeTab, setActiveTab] = useState("vehicles"); // 'vehicles' | 'drivers'
+  const [viewMode, setViewMode] = useState("comparison"); // 'comparison' | 'breakdown'
+  const [selectedMonth, setSelectedMonth] = useState("all");
+
+  // Valid shifts with distance > 0
+  const validShifts = driverShifts.filter((s) => {
+    const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
+    return drove > 0;
+  });
+
+  const now = new Date();
+  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const lastMonthKey = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, "0")}`;
+
+  const availableMonths = Array.from(
+    new Set(
+      validShifts
+        .map((s) => (s.date ? s.date.slice(0, 7) : null))
+        .filter(Boolean),
+    ),
+  )
+    .sort()
+    .reverse();
+
+  const filteredShifts = validShifts.filter((s) => {
+    if (selectedMonth === "all") return true;
+    return s.date && s.date.startsWith(selectedMonth);
+  });
+
+  const thisMonthShifts = validShifts.filter(
+    (s) => s.date && s.date.startsWith(currentMonthKey),
+  );
+  const lastMonthShifts = validShifts.filter(
+    (s) => s.date && s.date.startsWith(lastMonthKey),
+  );
+
+  // Helper to aggregate distance, fuel, and calculate L/100km
+  const aggregateConsumption = (shiftsList) => {
+    return shiftsList.reduce((acc, s) => {
+      const key =
+        activeTab === "vehicles"
+          ? s.kfz || "Unknown KFZ"
+          : s.driver_name || s.users?.name || `Driver ID: ${s.driver_id}`;
+      const drove = parseFloat(s.drove_km || s.ankunft_km - s.abfahrt_km || 0);
+      const liters = parseFloat(s.liters || 0);
+
+      if (!acc[key])
+        acc[key] = { name: key, totalKm: 0, totalLiters: 0, count: 0 };
+      acc[key].totalKm += drove;
+      acc[key].totalLiters += liters;
+      acc[key].count += 1;
+      return acc;
+    }, {});
+  };
+
+  const currentStats = aggregateConsumption(thisMonthShifts);
+  const lastStats = aggregateConsumption(lastMonthShifts);
+  const filteredStats = aggregateConsumption(filteredShifts);
+
+  const calculateOverallAvg = (shifts) => {
+    const totalKm = shifts.reduce(
+      (acc, s) => acc + (s.drove_km || s.ankunft_km - s.abfahrt_km || 0),
+      0,
+    );
+    const totalFuel = shifts.reduce(
+      (acc, s) => acc + parseFloat(s.liters || 0),
+      0,
+    );
+    return totalKm > 0 ? ((totalFuel / totalKm) * 100).toFixed(1) : "0.0";
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="bg-slate-800 border border-slate-700 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        {/* Header */}
+        <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-emerald-600 rounded-xl text-white">
+              <TrendingUp size={24} />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold text-white">
+                Average Fuel Efficiency Analytics (L/100km)
+              </h3>
+              <p className="text-slate-400 text-xs">
+                Inspect vehicle and driver fuel efficiency trends and monthly
+                performance comparisons.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl transition cursor-pointer"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* View Mode & Tab Controls */}
+        <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setActiveTab("vehicles")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === "vehicles"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Truck size={14} /> Pro Vehicle
+            </button>
+            <button
+              onClick={() => setActiveTab("drivers")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === "drivers"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Users size={14} /> Pro Driver
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="flex bg-slate-800 rounded-lg p-1 border border-slate-700">
+              <button
+                onClick={() => setViewMode("comparison")}
+                className={`px-3 py-1 rounded text-xs font-medium cursor-pointer ${
+                  viewMode === "comparison"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Last vs. This Month Diagrams
+              </button>
+              <button
+                onClick={() => setViewMode("breakdown")}
+                className={`px-3 py-1 rounded text-xs font-medium cursor-pointer ${
+                  viewMode === "breakdown"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Filtered Period Breakdown
+              </button>
+            </div>
+
+            {viewMode === "breakdown" && (
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              >
+                <option value="all">All Time Records</option>
+                {availableMonths.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="p-6 overflow-y-auto space-y-6 flex-1">
+          {viewMode === "comparison" ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Last Month Diagram */}
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+                <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+                  <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                    <Calendar size={16} className="text-blue-400" /> Last Month
+                    ({lastMonthKey})
+                  </h4>
+                  <span className="text-emerald-400 font-extrabold text-base">
+                    {calculateOverallAvg(lastMonthShifts)} L/100km
+                  </span>
+                </div>
+
+                <div className="py-4 space-y-4">
+                  {Object.keys(lastStats).length === 0 ? (
+                    <p className="text-slate-500 text-xs text-center py-4">
+                      No data for last month.
+                    </p>
+                  ) : (
+                    Object.values(lastStats).map((item) => {
+                      const avg =
+                        item.totalKm > 0
+                          ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
+                          : 0;
+                      // Cap scale at 40 L/100km for visual bar ratio
+                      const pct = Math.min((avg / 40) * 100, 100);
+
+                      return (
+                        <div key={item.name} className="space-y-1">
+                          <div className="flex justify-between text-xs text-slate-300">
+                            <span>{item.name}</span>
+                            <span className="font-semibold text-emerald-400">
+                              {avg} L/100km
+                            </span>
+                          </div>
+                          <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                            <div
+                              className="bg-blue-500 h-2 rounded-full"
+                              style={{ width: `${pct}%` }}
+                            ></div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* This Month Diagram */}
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+                <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+                  <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                    <Calendar size={16} className="text-emerald-400" /> This
+                    Month ({currentMonthKey})
+                  </h4>
+                  <span className="text-emerald-400 font-extrabold text-base">
+                    {calculateOverallAvg(thisMonthShifts)} L/100km
+                  </span>
+                </div>
+
+                <div className="py-4 space-y-4">
+                  {Object.keys(currentStats).length === 0 ? (
+                    <p className="text-slate-500 text-xs text-center py-4">
+                      No data for this month.
+                    </p>
+                  ) : (
+                    Object.values(currentStats).map((item) => {
+                      const avg =
+                        item.totalKm > 0
+                          ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
+                          : 0;
+                      const pct = Math.min((avg / 40) * 100, 100);
+
+                      return (
+                        <div key={item.name} className="space-y-1">
+                          <div className="flex justify-between text-xs text-slate-300">
+                            <span>{item.name}</span>
+                            <span className="font-semibold text-emerald-400">
+                              {avg} L/100km
+                            </span>
+                          </div>
+                          <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                            <div
+                              className="bg-emerald-500 h-2 rounded-full"
+                              style={{ width: `${pct}%` }}
+                            ></div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {Object.values(filteredStats).length === 0 ? (
+                <p className="text-slate-500 text-center col-span-2 py-6">
+                  No consumption records found.
+                </p>
+              ) : (
+                Object.values(filteredStats).map((item) => {
+                  const avg =
+                    item.totalKm > 0
+                      ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
+                      : 0;
+                  return (
+                    <div
+                      key={item.name}
+                      className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col justify-between"
+                    >
+                      <div className="flex justify-between items-start mb-2">
+                        <h4 className="text-sm font-bold text-white">
+                          {item.name}
+                        </h4>
+                        <span className="text-xs text-emerald-400 font-medium">
+                          {item.count} shifts
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 bg-slate-800 p-2.5 rounded-lg text-center border border-slate-700">
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Total KM
+                          </span>
+                          <span className="text-xs font-bold text-white">
+                            +{item.totalKm.toLocaleString()} km
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Total Fuel
+                          </span>
+                          <span className="text-xs font-bold text-amber-400">
+                            {item.totalLiters.toFixed(1)} L
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Avg Rate
+                          </span>
+                          <span className="text-xs font-bold text-emerald-400">
+                            {avg} L/100km
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
+          <button
+            onClick={onClose}
+            className="px-5 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-sm font-medium transition cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
