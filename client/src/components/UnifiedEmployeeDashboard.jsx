@@ -29,17 +29,37 @@ const formatDate = (isoString) => {
   });
 };
 
+// LOCAL TIME DATE FORMATTER: Prevents UTC midnight date-shifting
+const getTodayLocalYMD = () => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const toCleanDate = (val) => {
   if (!val) return "";
-  if (typeof val === "string" && val.length >= 10 && val.includes("-")) {
-    return val.substring(0, 10);
+  const str = String(val);
+
+  // If it's an ISO string or contains 'T', extract the calendar date portion safely
+  if (str.includes("T")) {
+    // If it's stored as UTC late-night (e.g. 23:00:00.000Z),
+    // it belongs to the *next* local calendar day in European timezones.
+    const dateObj = new Date(str);
+    if (!isNaN(dateObj.getTime())) {
+      const year = dateObj.getFullYear();
+      const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const day = String(dateObj.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    }
   }
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return String(val).substring(0, 10);
-  const year = d.getUTCFullYear();
-  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+
+  if (str.length >= 10 && str.includes("-")) {
+    return str.substring(0, 10);
+  }
+
+  return str.substring(0, 10);
 };
 
 const getDecimalHours = (start, end) => {
@@ -95,10 +115,10 @@ const expandDateRanges = (shiftsArray = []) => {
           type: computedType,
         });
         const [y, m, d] = currentStr.split("-").map(Number);
-        const nextDate = new Date(Date.UTC(y, m - 1, d + 1));
-        currentStr = `${nextDate.getUTCFullYear()}-${String(
-          nextDate.getUTCMonth() + 1,
-        ).padStart(2, "0")}-${String(nextDate.getUTCDate()).padStart(2, "0")}`;
+        const nextDate = new Date(y, m - 1, d + 1);
+        currentStr = `${nextDate.getFullYear()}-${String(
+          nextDate.getMonth() + 1,
+        ).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`;
         safetyCounter++;
       }
     }
@@ -106,18 +126,25 @@ const expandDateRanges = (shiftsArray = []) => {
   return result;
 };
 
+// FIXED: Local time calculation for weekly reports to prevent duplicate date mismatches
 const getCurrentWorkWeekMonToFri = () => {
   const now = new Date();
   const day = now.getDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
 
-  const monday = new Date(now);
-  monday.setDate(now.getDate() + diffToMonday);
+  const monday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + diffToMonday,
+  );
 
   const workDays = [];
   for (let i = 0; i < 5; i++) {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
+    const d = new Date(
+      monday.getFullYear(),
+      monday.getMonth(),
+      monday.getDate() + i,
+    );
     workDays.push(toCleanDate(d));
   }
   return workDays;
@@ -159,9 +186,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
     useState(null);
   const [weeklyStatusMap, setWeeklyStatusMap] = useState({});
 
+  // FIXED: Default date now uses local time YYYY-MM-DD string
   const defaultFormState = {
-    date: new Date().toISOString().split("T")[0],
-    end_date: new Date().toISOString().split("T")[0],
+    date: getTodayLocalYMD(),
+    end_date: getTodayLocalYMD(),
     shift_start: "",
     shift_end: "",
     tour: "",
@@ -195,7 +223,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
           : [];
         setRawShifts(fetchedShifts);
 
-        // ONLY Notify for Holiday/Sick Leave approvals or rejections
         const leaveUpdates = fetchedShifts.filter((s) => {
           const isLeave =
             s.shift_type === "urlaub" ||
@@ -208,7 +235,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         setUnreadNotificationsCount(leaveUpdates.length);
       }
 
-      // Fetch existing damage reports to prevent duplicate damage notifications
       const damagesRes = await axios
         .get("http://localhost:5001/api/vehicle-damages", {
           headers: { Authorization: `Bearer ${token}` },
@@ -227,7 +253,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
     fetchEmployeeData();
   }, [fetchEmployeeData]);
 
-  // RESET FORM & CLEAR MESSAGES ON TYPE SWITCH
   const handleShiftTypeChange = (newType) => {
     setShiftType(newType);
     setSuccessMessage("");
@@ -240,7 +265,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
     [leaveStats?.shifts],
   );
 
-  // WORK & HOLIDAY STATS CALCULATIONS
   const stats = useMemo(() => {
     const currentYear = new Date().getFullYear();
     const currentMonthStr = `${currentYear}-${String(
@@ -391,7 +415,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
     return groupContiguousShifts(filtered);
   }, [rawShifts, historyFilter, selectedMonth]);
 
-  // NOTIFICATIONS: ONLY LEAVE APPROVALS/REJECTIONS
   const groupedNotifications = useMemo(() => {
     const leaveUpdates = rawShifts.filter((s) => {
       const isLeave =
@@ -521,7 +544,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const ankunft = parseInt(formData.ankunft_km) || 0;
   const droveKm = ankunft > abfahrt ? ankunft - abfahrt : 0;
 
-  // PRE-SUBMIT CHECK FOR BOTH DRIVERS AND CODRIVERS
   const handlePreSubmit = (e) => {
     e.preventDefault();
     setError("");
@@ -545,7 +567,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         role_played: activeRole,
       });
 
-      // Show Vehicle Inspection modal for both Driver & Co-Driver
       setIsInspectionOpen(true);
     } else {
       const startDate = formData.date;
@@ -573,7 +594,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const submitShift = async (payload) => {
     setLoading(true);
     try {
-      // Check if this vehicle already has reported damage in open status
       if (payload.inspection_data?.has_damage) {
         const alreadyReported = reportedDamages.some(
           (d) =>
@@ -1469,7 +1489,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         />
       )}
 
-      {/* VEHICLE INSPECTION MODAL (BOTH DRIVER & CODRIVER) */}
       <VehicleInspectionModal
         isOpen={isInspectionOpen}
         onClose={() => setIsInspectionOpen(false)}
