@@ -23,7 +23,7 @@ export default function ChangePasswordModal({ onClose }) {
     try {
       const token = localStorage.getItem("token");
       await axios.put(
-        "http://localhost:5001/api/update-password",
+        "http://localhost:5001/api/auth/update-password",
         {
           currentPassword: formData.currentPassword,
           newPassword: formData.newPassword,

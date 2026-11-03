@@ -6,14 +6,14 @@ import {
   KeyRound,
   FileText,
   X,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  ExternalLink,
-  Bell,
   Info,
+  Bell,
   Send,
   CalendarCheck,
+  Briefcase,
+  Clock,
+  MapPin,
+  AlertTriangle,
 } from "lucide-react";
 import ChangePasswordModal from "./ChangePasswordModal";
 import ShiftCalendarWidget from "./ShiftCalendarWidget";
@@ -40,6 +40,16 @@ const toCleanDate = (val) => {
   const month = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+};
+
+const getDecimalHours = (start, end) => {
+  if (!start || !end) return 0;
+  const [startH, startM] = start.split(":").map(Number);
+  const [endH, endM] = end.split(":").map(Number);
+  let startTotalMins = startH * 60 + startM;
+  let endTotalMins = endH * 60 + endM;
+  if (endTotalMins <= startTotalMins) endTotalMins += 24 * 60;
+  return Number(((endTotalMins - startTotalMins) / 60).toFixed(2));
 };
 
 const expandDateRanges = (shiftsArray = []) => {
@@ -86,7 +96,9 @@ const expandDateRanges = (shiftsArray = []) => {
         });
         const [y, m, d] = currentStr.split("-").map(Number);
         const nextDate = new Date(Date.UTC(y, m - 1, d + 1));
-        currentStr = `${nextDate.getUTCFullYear()}-${String(nextDate.getUTCMonth() + 1).padStart(2, "0")}-${String(nextDate.getUTCDate()).padStart(2, "0")}`;
+        currentStr = `${nextDate.getUTCFullYear()}-${String(
+          nextDate.getUTCMonth() + 1,
+        ).padStart(2, "0")}-${String(nextDate.getUTCDate()).padStart(2, "0")}`;
         safetyCounter++;
       }
     }
@@ -94,10 +106,9 @@ const expandDateRanges = (shiftsArray = []) => {
   return result;
 };
 
-// Verlässlich exakt Montag bis Freitag der aktuellen Woche
 const getCurrentWorkWeekMonToFri = () => {
   const now = new Date();
-  const day = now.getDay(); // 0: So, 1: Mo, ..., 6: Sa
+  const day = now.getDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
 
   const monday = new Date(now);
@@ -105,7 +116,6 @@ const getCurrentWorkWeekMonToFri = () => {
 
   const workDays = [];
   for (let i = 0; i < 5; i++) {
-    // 0 bis 4 = Mo, Di, Mi, Do, Fr
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
     workDays.push(toCleanDate(d));
@@ -130,24 +140,26 @@ export default function UnifiedEmployeeDashboard({ user }) {
   });
 
   const [rawShifts, setRawShifts] = useState([]);
+  const [reportedDamages, setReportedDamages] = useState([]);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("all");
   const [selectedMonth, setSelectedMonth] = useState(
-    `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`,
+    `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(
+      2,
+      "0",
+    )}`,
   );
 
-  // Notifications
   const [showBanner, setShowBanner] = useState(true);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
-  // Weekly Report
   const [showWeeklyModal, setShowWeeklyModal] = useState(false);
   const [weeklyAlreadySentQuestion, setWeeklyAlreadySentQuestion] =
     useState(null);
   const [weeklyStatusMap, setWeeklyStatusMap] = useState({});
 
-  const [formData, setFormData] = useState({
+  const defaultFormState = {
     date: new Date().toISOString().split("T")[0],
     end_date: new Date().toISOString().split("T")[0],
     shift_start: "",
@@ -158,7 +170,9 @@ export default function UnifiedEmployeeDashboard({ user }) {
     ankunft_km: "",
     liters: "",
     bemerkung: "",
-  });
+  };
+
+  const [formData, setFormData] = useState(defaultFormState);
 
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
@@ -167,14 +181,11 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const [isInspectionOpen, setIsInspectionOpen] = useState(false);
   const [pendingPayload, setPendingPayload] = useState(null);
 
+  // FETCH DATA & DAMAGES
   const fetchEmployeeData = useCallback(async () => {
     try {
       const token = localStorage.getItem("token");
-      const endpoint =
-        activeRole === "driver"
-          ? "/api/driver/leave-stats"
-          : "/api/codriver/leave-stats";
-      const res = await axios.get(`http://localhost:5001${endpoint}`, {
+      const res = await axios.get("http://localhost:5001/api/leave-stats", {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res?.data) {
@@ -184,25 +195,89 @@ export default function UnifiedEmployeeDashboard({ user }) {
           : [];
         setRawShifts(fetchedShifts);
 
-        const updates = fetchedShifts.filter((s) => {
-          const st = (s.approval_status || "").toLowerCase();
-          return st === "approved" || st === "rejected";
+        // ONLY Notify for Holiday/Sick Leave approvals or rejections
+        const leaveUpdates = fetchedShifts.filter((s) => {
+          const isLeave =
+            s.shift_type === "urlaub" ||
+            s.shift_type === "krank" ||
+            (s.tour || "").toLowerCase().includes("urlaub") ||
+            (s.tour || "").toLowerCase().includes("krank");
+          const status = (s.approval_status || "").toLowerCase();
+          return isLeave && (status === "approved" || status === "rejected");
         });
-        setUnreadNotificationsCount(updates.length);
+        setUnreadNotificationsCount(leaveUpdates.length);
+      }
+
+      // Fetch existing damage reports to prevent duplicate damage notifications
+      const damagesRes = await axios
+        .get("http://localhost:5001/api/vehicle-damages", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        .catch(() => null);
+
+      if (damagesRes?.data?.damages) {
+        setReportedDamages(damagesRes.data.damages);
       }
     } catch (err) {
       console.error("Error loading employee leave stats:", err);
     }
-  }, [activeRole]);
+  }, []);
 
   useEffect(() => {
     fetchEmployeeData();
   }, [fetchEmployeeData]);
 
+  // RESET FORM & CLEAR MESSAGES ON TYPE SWITCH
+  const handleShiftTypeChange = (newType) => {
+    setShiftType(newType);
+    setSuccessMessage("");
+    setError("");
+    setFormData(defaultFormState);
+  };
+
   const calendarShifts = useMemo(
     () => expandDateRanges(leaveStats?.shifts || []),
     [leaveStats?.shifts],
   );
+
+  // WORK & HOLIDAY STATS CALCULATIONS
+  const stats = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const currentMonthStr = `${currentYear}-${String(
+      new Date().getMonth() + 1,
+    ).padStart(2, "0")}`;
+
+    const regularShifts = rawShifts.filter((s) => {
+      const tourStr = (s.tour || "").toLowerCase();
+      const remark = (s.bemerkung || "").toLowerCase();
+      const isLeave =
+        s.shift_type === "urlaub" ||
+        s.shift_type === "krank" ||
+        tourStr.includes("urlaub") ||
+        tourStr.includes("krank") ||
+        remark.includes("urlaub") ||
+        remark.includes("krank");
+      return !isLeave;
+    });
+
+    const shiftsThisMonth = regularShifts.filter((s) =>
+      toCleanDate(s.date).startsWith(currentMonthStr),
+    ).length;
+
+    const shiftsThisYear = regularShifts.filter(
+      (s) => new Date(s.date).getFullYear() === currentYear,
+    ).length;
+
+    return {
+      shiftsThisMonth,
+      shiftsThisYear,
+      totalTrips: regularShifts.length,
+      annualAllowance: leaveStats?.annualAllowance || 30,
+      takenYearlyHolidays: leaveStats?.takenYearlyHolidays || 0,
+      remainingHolidays: leaveStats?.remainingHolidays || 30,
+      yearlySickDays: leaveStats?.yearlySickDays || 0,
+    };
+  }, [rawShifts, leaveStats]);
 
   const handleOpenNotifications = () => {
     setShowNotificationModal(true);
@@ -284,10 +359,8 @@ export default function UnifiedEmployeeDashboard({ user }) {
           displayDate: formatDate(current.date),
         });
       }
-
       i = j;
     }
-
     return result.reverse();
   };
 
@@ -318,12 +391,18 @@ export default function UnifiedEmployeeDashboard({ user }) {
     return groupContiguousShifts(filtered);
   }, [rawShifts, historyFilter, selectedMonth]);
 
+  // NOTIFICATIONS: ONLY LEAVE APPROVALS/REJECTIONS
   const groupedNotifications = useMemo(() => {
-    const updates = rawShifts.filter((s) => {
+    const leaveUpdates = rawShifts.filter((s) => {
+      const isLeave =
+        s.shift_type === "urlaub" ||
+        s.shift_type === "krank" ||
+        (s.tour || "").toLowerCase().includes("urlaub") ||
+        (s.tour || "").toLowerCase().includes("krank");
       const status = (s.approval_status || "").toLowerCase();
-      return status === "approved" || status === "rejected";
+      return isLeave && (status === "approved" || status === "rejected");
     });
-    return groupContiguousShifts(updates);
+    return groupContiguousShifts(leaveUpdates);
   }, [rawShifts]);
 
   const workWeekDays = useMemo(() => getCurrentWorkWeekMonToFri(), []);
@@ -371,18 +450,16 @@ export default function UnifiedEmployeeDashboard({ user }) {
     setError("");
     try {
       const token = localStorage.getItem("token");
-      const endpoint =
-        activeRole === "driver" ? "/api/driver/shifts" : "/api/codriver/shifts";
 
       for (const dateStr of workWeekDays) {
         const item = weeklyStatusMap[dateStr];
         if (!item?.data && item?.status) {
           await axios.post(
-            `http://localhost:5001${endpoint}`,
+            `http://localhost:5001/api/shifts`,
             {
               date: dateStr,
               shift_type: item.status,
-              role: activeRole,
+              role_played: activeRole,
               tour: item.status.toUpperCase(),
               kfz: "Wochenbericht",
               shift_start: "08:00",
@@ -444,12 +521,13 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const ankunft = parseInt(formData.ankunft_km) || 0;
   const droveKm = ankunft > abfahrt ? ankunft - abfahrt : 0;
 
+  // PRE-SUBMIT CHECK FOR BOTH DRIVERS AND CODRIVERS
   const handlePreSubmit = (e) => {
     e.preventDefault();
     setError("");
     setSuccessMessage("");
 
-    if (shiftType === "regulär" && activeRole === "driver") {
+    if (shiftType === "regulär") {
       if (getCityCount(formData.tour) < 2) {
         setError(
           "Bitte mindestens zwei Städte für die Tour eingeben (z.B. Berlin - München).",
@@ -460,11 +538,14 @@ export default function UnifiedEmployeeDashboard({ user }) {
         setError("Bitte KFZ angeben.");
         return;
       }
+
       setPendingPayload({
         ...formData,
         shift_type: shiftType,
-        role: activeRole,
+        role_played: activeRole,
       });
+
+      // Show Vehicle Inspection modal for both Driver & Co-Driver
       setIsInspectionOpen(true);
     } else {
       const startDate = formData.date;
@@ -483,7 +564,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
         date: startDate,
         end_date: endDate,
         shift_type: shiftType,
-        role: activeRole,
+        role_played: activeRole,
       };
       submitShift(payload);
     }
@@ -492,13 +573,20 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const submitShift = async (payload) => {
     setLoading(true);
     try {
+      // Check if this vehicle already has reported damage in open status
+      if (payload.inspection_data?.has_damage) {
+        const alreadyReported = reportedDamages.some(
+          (d) =>
+            (d.kfz || "").toLowerCase() === (payload.kfz || "").toLowerCase(),
+        );
+        if (alreadyReported) {
+          payload.inspection_data.already_informed_admin = true;
+        }
+      }
+
       const token = localStorage.getItem("token");
-      const endpoint =
-        payload.role === "driver"
-          ? "/api/driver/shifts"
-          : "/api/codriver/shifts";
       const res = await axios.post(
-        `http://localhost:5001${endpoint}`,
+        `http://localhost:5001/api/shifts`,
         payload,
         {
           headers: { Authorization: `Bearer ${token}` },
@@ -506,18 +594,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
       );
       if (res.data.success) {
         setSuccessMessage("Antrag erfolgreich eingereicht!");
-        setFormData({
-          date: new Date().toISOString().split("T")[0],
-          end_date: new Date().toISOString().split("T")[0],
-          shift_start: "",
-          shift_end: "",
-          tour: "",
-          kfz: "",
-          abfahrt_km: "",
-          ankunft_km: "",
-          liters: "",
-          bemerkung: "",
-        });
+        setFormData(defaultFormState);
         setPendingPayload(null);
         fetchEmployeeData();
       }
@@ -533,7 +610,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
   return (
     <div className="p-6 space-y-6 bg-slate-900 min-h-screen text-white relative">
       {rolePromptOpen && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-6 text-center space-y-6">
             <div>
               <h2 className="text-xl font-extrabold text-white">
@@ -581,11 +658,11 @@ export default function UnifiedEmployeeDashboard({ user }) {
             </div>
             <div>
               <span className="font-bold text-white block">
-                Status-Update verfügbar!
+                Urlaubs- / Krankmeldung Update!
               </span>
               <span className="text-slate-300">
-                Du hast neue Rückmeldungen zu deinen Schichten oder
-                Urlaubsanträgen.
+                Du hast neue Rückmeldungen zu deinen Urlaubs- oder
+                Krankmeldungsanträgen.
               </span>
             </div>
           </div>
@@ -606,6 +683,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
+      {/* HEADER BAR */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -622,7 +700,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center bg-slate-800 p-1.5 rounded-xl border border-slate-700">
             <span className="text-xs text-slate-400 px-3 font-semibold">
               Rolle:
@@ -630,14 +708,22 @@ export default function UnifiedEmployeeDashboard({ user }) {
             <button
               type="button"
               onClick={() => setActiveRole("driver")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${activeRole === "driver" ? "bg-blue-600 text-white shadow" : "text-slate-400"}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                activeRole === "driver"
+                  ? "bg-blue-600 text-white shadow"
+                  : "text-slate-400"
+              }`}
             >
               Fahrer
             </button>
             <button
               type="button"
               onClick={() => setActiveRole("codriver")}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${activeRole === "codriver" ? "bg-teal-600 text-white shadow" : "text-slate-400"}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                activeRole === "codriver"
+                  ? "bg-teal-600 text-white shadow"
+                  : "text-slate-400"
+              }`}
             >
               Beifahrer
             </button>
@@ -679,6 +765,62 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       </div>
 
+      {/* EMPLOYEE STATS CARDS */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+            <CalendarCheck size={14} className="text-amber-400" /> Resturlaub
+          </span>
+          <div className="mt-2">
+            <span className="text-2xl font-bold text-amber-300">
+              {stats.remainingHolidays}
+            </span>
+            <span className="text-xs text-slate-400 ml-1">
+              / {stats.annualAllowance} Tage
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+            <Briefcase size={14} className="text-blue-400" /> Genommener Urlaub
+          </span>
+          <div className="mt-2">
+            <span className="text-2xl font-bold text-blue-300">
+              {stats.takenYearlyHolidays}
+            </span>
+            <span className="text-xs text-slate-400 ml-1">Tage</span>
+          </div>
+        </div>
+
+        <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+            <Clock size={14} className="text-emerald-400" /> Schichten (Monat)
+          </span>
+          <div className="mt-2">
+            <span className="text-2xl font-bold text-emerald-300">
+              {stats.shiftsThisMonth}
+            </span>
+            <span className="text-xs text-slate-400 ml-1">
+              ({stats.shiftsThisYear} dies Jahr)
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+            <Truck size={14} className="text-teal-400" /> Touren Gesamt
+          </span>
+          <div className="mt-2">
+            <span className="text-2xl font-bold text-teal-300">
+              {stats.totalTrips}
+            </span>
+            <span className="text-xs text-slate-400 ml-1">Fahrten</span>
+          </div>
+        </div>
+      </div>
+
+      {/* SHIFT CREATION FORM */}
       <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-6 shadow-xl space-y-6">
         <div className="flex items-center justify-between border-b border-slate-700/80 pb-4">
           <h3 className="text-lg font-bold text-white">
@@ -689,22 +831,34 @@ export default function UnifiedEmployeeDashboard({ user }) {
           <div className="flex items-center bg-slate-900 border border-slate-700 p-1 rounded-xl">
             <button
               type="button"
-              onClick={() => setShiftType("regulär")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${shiftType === "regulär" ? `bg-${themeColor}-600 text-white font-bold` : "text-slate-400"}`}
+              onClick={() => handleShiftTypeChange("regulär")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                shiftType === "regulär"
+                  ? `bg-${themeColor}-600 text-white font-bold`
+                  : "text-slate-400"
+              }`}
             >
               Regulär
             </button>
             <button
               type="button"
-              onClick={() => setShiftType("urlaub")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${shiftType === "urlaub" ? "bg-amber-500 text-slate-950 font-bold" : "text-slate-400"}`}
+              onClick={() => handleShiftTypeChange("urlaub")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                shiftType === "urlaub"
+                  ? "bg-amber-500 text-slate-950 font-bold"
+                  : "text-slate-400"
+              }`}
             >
               Urlaub
             </button>
             <button
               type="button"
-              onClick={() => setShiftType("krank")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${shiftType === "krank" ? "bg-red-500 text-white font-bold" : "text-slate-400"}`}
+              onClick={() => handleShiftTypeChange("krank")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                shiftType === "krank"
+                  ? "bg-red-500 text-white font-bold"
+                  : "text-slate-400"
+              }`}
             >
               Krank
             </button>
@@ -720,14 +874,22 @@ export default function UnifiedEmployeeDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => setDurationMode("single")}
-                className={`px-3 py-1 rounded text-xs font-semibold transition cursor-pointer ${durationMode === "single" ? `bg-${themeColor}-600 text-white` : "bg-slate-800 text-slate-400"}`}
+                className={`px-3 py-1 rounded text-xs font-semibold transition cursor-pointer ${
+                  durationMode === "single"
+                    ? `bg-${themeColor}-600 text-white`
+                    : "bg-slate-800 text-slate-400"
+                }`}
               >
                 1 Tag
               </button>
               <button
                 type="button"
                 onClick={() => setDurationMode("range")}
-                className={`px-3 py-1 rounded text-xs font-semibold transition cursor-pointer ${durationMode === "range" ? `bg-${themeColor}-600 text-white` : "bg-slate-800 text-slate-400"}`}
+                className={`px-3 py-1 rounded text-xs font-semibold transition cursor-pointer ${
+                  durationMode === "range"
+                    ? `bg-${themeColor}-600 text-white`
+                    : "bg-slate-800 text-slate-400"
+                }`}
               >
                 2+ Tage (Zeitraum)
               </button>
@@ -941,6 +1103,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
       <ShiftCalendarWidget shifts={calendarShifts} />
 
+      {/* WEEKLY MODAL */}
       {showWeeklyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4">
@@ -1055,6 +1218,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
+      {/* NOTIFICATIONS MODAL (ONLY HOLIDAYS & SICK LEAVES) */}
       {showNotificationModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 flex flex-col">
@@ -1062,7 +1226,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
               <div className="flex items-center gap-2">
                 <Bell className="text-amber-400" size={20} />
                 <h3 className="text-base font-bold text-white">
-                  Meldungen & Status-Updates
+                  Meldungen & Urlaubs-Status
                 </h3>
               </div>
               <button
@@ -1076,7 +1240,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
             <div className="overflow-y-auto flex-1 space-y-3 max-h-80 pr-1">
               {groupedNotifications.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 text-xs">
-                  Keine Benachrichtigungen vorhanden.
+                  Keine Urlaubs- oder Krankmeldungsmeldungen vorhanden.
                 </div>
               ) : (
                 groupedNotifications.map((item, idx) => {
@@ -1093,7 +1257,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                             {item.displayDate} — {item.tour || item.shift_type}
                           </span>
                           <span className="text-slate-400 text-[11px]">
-                            KFZ: {item.kfz || "N/A"}
+                            {item.bemerkung || "Urlaub/Krankmeldung Antrag"}
                           </span>
                         </div>
                         <div>
@@ -1108,13 +1272,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
                           )}
                         </div>
                       </div>
-
-                      {!isApproved && item.rejection_reason && (
-                        <div className="p-2 bg-red-500/10 border border-red-500/30 rounded text-red-300 text-[11px]">
-                          <strong>Grund der Ablehnung:</strong> "
-                          {item.rejection_reason}"
-                        </div>
-                      )}
                     </div>
                   );
                 })
@@ -1124,6 +1281,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
+      {/* DETAILED HISTORY MODAL */}
       {showHistoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
@@ -1147,28 +1305,44 @@ export default function UnifiedEmployeeDashboard({ user }) {
                 <button
                   type="button"
                   onClick={() => setHistoryFilter("all")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${historyFilter === "all" ? "bg-slate-100 text-slate-950 font-bold" : "bg-slate-900 text-slate-400 hover:text-white"}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    historyFilter === "all"
+                      ? "bg-slate-100 text-slate-950 font-bold"
+                      : "bg-slate-900 text-slate-400 hover:text-white"
+                  }`}
                 >
                   Alle
                 </button>
                 <button
                   type="button"
                   onClick={() => setHistoryFilter("regulär")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${historyFilter === "regulär" ? "bg-blue-600 text-white font-bold" : "bg-blue-950/60 text-blue-300"}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    historyFilter === "regulär"
+                      ? "bg-blue-600 text-white font-bold"
+                      : "bg-blue-950/60 text-blue-300"
+                  }`}
                 >
                   Shifts
                 </button>
                 <button
                   type="button"
                   onClick={() => setHistoryFilter("urlaub")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${historyFilter === "urlaub" ? "bg-amber-500 text-slate-950 font-bold" : "bg-amber-950/40 text-amber-300"}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    historyFilter === "urlaub"
+                      ? "bg-amber-500 text-slate-950 font-bold"
+                      : "bg-amber-950/40 text-amber-300"
+                  }`}
                 >
                   Urlaub
                 </button>
                 <button
                   type="button"
                   onClick={() => setHistoryFilter("krank")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${historyFilter === "krank" ? "bg-red-500 text-white font-bold" : "bg-red-950/40 text-red-300"}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    historyFilter === "krank"
+                      ? "bg-red-500 text-white font-bold"
+                      : "bg-red-950/40 text-red-300"
+                  }`}
                 >
                   Krank
                 </button>
@@ -1188,19 +1362,15 @@ export default function UnifiedEmployeeDashboard({ user }) {
                 </div>
               ) : (
                 groupedHistoryShifts.map((shift, idx) => {
-                  const status = (
-                    shift.approval_status || "approved"
-                  ).toLowerCase();
-                  const remark = (shift.bemerkung || "").toLowerCase();
-                  const tourStr = (shift.tour || "").toLowerCase();
-                  const isHoliday =
+                  const isLeave =
                     shift.shift_type === "urlaub" ||
-                    tourStr.includes("urlaub") ||
-                    remark.includes("urlaub");
-                  const isSick =
                     shift.shift_type === "krank" ||
-                    tourStr.includes("krank") ||
-                    remark.includes("krank");
+                    (shift.tour || "").toLowerCase().includes("urlaub") ||
+                    (shift.tour || "").toLowerCase().includes("krank");
+
+                  const hours =
+                    shift.total_hours ||
+                    getDecimalHours(shift.shift_start, shift.shift_end);
 
                   return (
                     <div
@@ -1208,46 +1378,80 @@ export default function UnifiedEmployeeDashboard({ user }) {
                       className="bg-slate-800/90 border border-slate-700/80 p-4 rounded-xl space-y-2 text-xs"
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-blue-300">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <span className="font-bold text-blue-300 text-sm">
                             {shift.displayDate}
                           </span>
-                          {isHoliday ? (
-                            <span className="px-2 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded font-semibold text-[10px]">
-                              Urlaub
-                            </span>
-                          ) : isSick ? (
-                            <span className="px-2 py-0.5 bg-red-500/20 text-red-300 border border-red-500/30 rounded font-semibold text-[10px]">
-                              Krankmeldung
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded font-semibold text-[10px]">
-                              {shift.tour}
-                            </span>
-                          )}
+                          <span className="px-2 py-0.5 bg-slate-900 text-slate-300 border border-slate-700 rounded text-[11px] font-medium">
+                            Rolle: {shift.role_played || "Driver"}
+                          </span>
                         </div>
-                        <div>
-                          {status === "approved" || status === "genehmigt" ? (
-                            <span className="px-2.5 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-full font-bold text-[10px]">
-                              Genehmigt
+
+                        {!isLeave && (
+                          <div className="flex items-center gap-2 text-emerald-400 font-bold bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
+                            <Clock size={13} />
+                            <span>
+                              {shift.shift_start || "--:--"} -{" "}
+                              {shift.shift_end || "--:--"}
                             </span>
-                          ) : status === "rejected" ||
-                            status === "abgelehnt" ? (
-                            <span className="px-2.5 py-1 bg-red-500/10 text-red-400 border border-red-500/30 rounded-full font-bold text-[10px]">
-                              Abgelehnt
+                            <span className="text-slate-400 font-normal">
+                              ({hours} Std)
                             </span>
-                          ) : (
-                            <span className="px-2.5 py-1 bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-full font-bold text-[10px]">
-                              Ausstehend
-                            </span>
-                          )}
-                        </div>
+                          </div>
+                        )}
                       </div>
 
-                      {status === "rejected" && shift.rejection_reason && (
-                        <p className="text-red-400 text-[11px] italic bg-red-500/10 p-2 rounded">
-                          Ablehnungsgrund: "{shift.rejection_reason}"
-                        </p>
+                      {!isLeave ? (
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1 text-slate-300 border-t border-slate-700/50 mt-2">
+                          <div>
+                            <span className="text-slate-500 block text-[10px]">
+                              Tour
+                            </span>
+                            <span className="font-medium text-white">
+                              {shift.tour}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[10px]">
+                              KFZ
+                            </span>
+                            <span className="font-medium text-white">
+                              {shift.kfz}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[10px]">
+                              KM
+                            </span>
+                            <span className="font-medium text-white">
+                              {shift.drove_km
+                                ? `${shift.drove_km} km`
+                                : `${shift.abfahrt_km || 0} - ${
+                                    shift.ankunft_km || 0
+                                  }`}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[10px]">
+                              Tanken
+                            </span>
+                            <span className="font-medium text-white">
+                              {shift.liters ? `${shift.liters} L` : "Nein"}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="pt-1 text-slate-300 border-t border-slate-700/50 mt-2 flex items-center justify-between">
+                          <span className="font-semibold text-amber-300">
+                            {shift.tour || shift.shift_type.toUpperCase()}
+                          </span>
+                          <span className="text-slate-400">
+                            Status:{" "}
+                            <strong className="text-white">
+                              {shift.approval_status || "Genehmigt"}
+                            </strong>
+                          </span>
+                        </div>
                       )}
                     </div>
                   );
@@ -1264,11 +1468,14 @@ export default function UnifiedEmployeeDashboard({ user }) {
           onClose={() => setShowPasswordModal(false)}
         />
       )}
+
+      {/* VEHICLE INSPECTION MODAL (BOTH DRIVER & CODRIVER) */}
       <VehicleInspectionModal
         isOpen={isInspectionOpen}
         onClose={() => setIsInspectionOpen(false)}
         kfz={formData.kfz}
         onComplete={(inspectionData) => {
+          setIsInspectionOpen(false);
           submitShift({ ...pendingPayload, inspection_data: inspectionData });
         }}
       />

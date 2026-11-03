@@ -1,22 +1,11 @@
 import React, { useState } from "react";
-import { X, Gauge, Calendar, Filter, TrendingUp } from "lucide-react";
-
-const formatDate = (isoString) => {
-  if (!isoString) return "";
-  const date = new Date(isoString);
-  return date.toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
+import { X, Gauge, Calendar, Filter } from "lucide-react";
 
 export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
-  const [viewMode, setViewMode] = useState("months"); // 'months' | 'custom'
+  const [viewMode, setViewMode] = useState("months");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  // Helper to get total km and fuel from a list of shifts
   const calculateTotals = (shifts) => {
     const totalKm = shifts.reduce(
       (acc, s) => acc + (s.drove_km || s.ankunft_km - s.abfahrt_km || 0),
@@ -35,7 +24,6 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
     };
   };
 
-  // Group shifts by Year-Month (e.g. "2026-10" -> "Oktober 2026")
   const monthlyData = driverShifts.reduce((acc, shift) => {
     if (!shift.date) return acc;
     const dateObj = new Date(shift.date);
@@ -66,10 +54,8 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
     return acc;
   }, {});
 
-  // Sort months descending (newest first)
   const sortedMonths = Object.keys(monthlyData).sort().reverse();
 
-  // Filtered shifts for custom date range
   const customFilteredShifts = driverShifts.filter((shift) => {
     if (!startDate || !endDate || !shift.date) return true;
     const shiftDate = shift.date.split("T")[0];
@@ -81,7 +67,6 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-slate-800 border border-slate-700 w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Modal Header */}
         <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="p-3 bg-blue-600 rounded-xl text-white">
@@ -92,7 +77,7 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
                 Driven Kilometers Analytics
               </h3>
               <p className="text-slate-400 text-xs">
-                Inspect company mileage by month, week, or custom date ranges.
+                Inspect company mileage by month or custom date ranges.
               </p>
             </div>
           </div>
@@ -104,7 +89,6 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
           </button>
         </div>
 
-        {/* Filter Navigation Tabs */}
         <div className="flex border-b border-slate-700 bg-slate-800/90 px-6 py-3 gap-3">
           <button
             onClick={() => setViewMode("months")}
@@ -128,7 +112,6 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
           </button>
         </div>
 
-        {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
           {viewMode === "custom" && (
             <div className="bg-slate-900 p-4 rounded-xl border border-slate-700 space-y-4">
@@ -179,20 +162,11 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
                       {customTotals.count} shifts
                     </span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 text-xs block">
-                      Total Fuel:
-                    </span>
-                    <span className="text-amber-400 font-semibold">
-                      {customTotals.totalFuel} L
-                    </span>
-                  </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* Monthly Breakdown Cards */}
           {viewMode === "months" && (
             <div className="space-y-4">
               {sortedMonths.length === 0 ? (
@@ -230,22 +204,6 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
                             +{stats.totalKm.toLocaleString()} km
                           </span>
                         </div>
-                        <div className="border-l border-slate-700 pl-4">
-                          <span className="text-slate-400 text-xs block">
-                            Fuel Consumed:
-                          </span>
-                          <span className="font-bold text-amber-400">
-                            {stats.totalFuel} L
-                          </span>
-                        </div>
-                        <div className="border-l border-slate-700 pl-4 hidden md:block">
-                          <span className="text-slate-400 text-xs block">
-                            Avg:
-                          </span>
-                          <span className="font-medium text-slate-200">
-                            {stats.avgConsumption} L/100km
-                          </span>
-                        </div>
                       </div>
                     </div>
                   );
@@ -255,7 +213,6 @@ export default function DrivenAnalyticsModal({ driverShifts, onClose }) {
           )}
         </div>
 
-        {/* Modal Footer */}
         <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
           <button
             onClick={onClose}

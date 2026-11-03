@@ -11,11 +11,9 @@ const driverRoutes = require("./routes/driver");
 const app = express();
 const PORT = process.env.PORT || 5001;
 
-// Middleware
 app.use(cors());
 app.use(express.json());
 
-// Test Database Connection Route
 app.get("/api/test-db", async (req, res) => {
   try {
     const result = await pool.query("SELECT NOW()");
@@ -28,18 +26,12 @@ app.get("/api/test-db", async (req, res) => {
   }
 });
 
-// Mount modular routes cleanly
-app.use("/api", authRoutes); // handles /api/login, /api/update-password
-app.use("/api/admin", adminRoutes); // handles KPIs, user management, attendance summary
+app.use("/api", authRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api", shiftRoutes);
+app.use("/api", driverRoutes);
+app.use("/uploads", express.static("uploads"));
 
-// Shift entries & leave stats
-app.use("/api/driver", shiftRoutes); // handles POST /api/driver/shifts
-app.use("/api/driver", driverRoutes); // handles GET /api/driver/leave-stats
-
-app.use("/api/codriver", shiftRoutes); // handles POST /api/codriver/shifts
-app.use("/api/codriver", driverRoutes); // handles GET /api/codriver/leave-stats
-
-// Start Server
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+  console.log(`Server is running cleanly on port ${PORT}`);
 });

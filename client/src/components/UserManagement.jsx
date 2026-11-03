@@ -24,7 +24,7 @@ export default function UserManagement() {
     name: "",
     email: "",
     password: "",
-    role: "fahrer",
+    role: "employee",
   });
   const [createMsg, setCreateMsg] = useState({ error: "", success: "" });
 
@@ -69,7 +69,7 @@ export default function UserManagement() {
         error: "",
         success: `User "${newUserForm.name}" created successfully!`,
       });
-      setNewUserForm({ name: "", email: "", password: "", role: "fahrer" });
+      setNewUserForm({ name: "", email: "", password: "", role: "employee" });
       fetchUsers();
 
       setTimeout(() => {
@@ -133,10 +133,10 @@ export default function UserManagement() {
             <Shield size={12} /> Admin
           </span>
         );
-      case "fahrer":
+      case "employee":
         return (
           <span className="px-2.5 py-1 bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-lg text-xs font-semibold flex items-center gap-1 w-max">
-            <Truck size={12} /> Fahrer
+            <Truck size={12} /> Employee
           </span>
         );
       default:
@@ -354,8 +354,7 @@ export default function UserManagement() {
                   }
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
                 >
-                  <option value="fahrer">Fahrer</option>
-                  <option value="coDriver">Beifahrer</option>
+                  <option value="employee">Employee</option>
                   <option value="admin">Admin</option>
                 </select>
               </div>

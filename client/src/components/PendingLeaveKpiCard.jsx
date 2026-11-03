@@ -43,7 +43,7 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
         "http://localhost:5001/api/admin/approve-leave",
         {
           shiftId: req.id,
-          ids: req.ids || [req.id], // Pass exact database row IDs array
+          ids: req.ids || [req.id],
           role: req.role,
           status: status,
         },
@@ -51,12 +51,8 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
       );
 
       if (res.data.success) {
-        // Optimistically remove from frontend list
         setPendingRequests((prev) => prev.filter((item) => item.id !== req.id));
-
-        // Re-fetch to ensure sync with server
         fetchPendingLeaves();
-
         if (typeof onRefreshSummary === "function") {
           onRefreshSummary();
         }
@@ -72,7 +68,6 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
 
   return (
     <>
-      {/* Clickable KPI Card */}
       <div
         onClick={() => setIsModalOpen(true)}
         className="bg-slate-800 border border-slate-700 hover:border-amber-500/50 rounded-2xl p-6 shadow-xl transition cursor-pointer flex items-center justify-between group"
@@ -99,11 +94,9 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
         </div>
       </div>
 
-      {/* REVIEW MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            {/* Modal Header */}
             <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg">
@@ -111,7 +104,7 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-white">
-                    Pending Leave Approvals
+                    Pending Leave Approvals (Categorized)
                   </h3>
                   <p className="text-slate-400 text-xs">
                     Review and authorize staff holiday or sick leave requests.
@@ -126,7 +119,6 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-6 overflow-y-auto space-y-3 flex-1">
               {pendingRequests.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
@@ -162,15 +154,15 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
                               : "bg-red-500/20 text-red-400"
                           }`}
                         >
-                          {req.shift_type === "urlaub" ? "Urlaub" : "Krank"} (
-                          {req.totalDays} {req.totalDays === 1 ? "Day" : "Days"}
-                          )
+                          {req.shift_type === "urlaub" ? "Urlaub" : "Krank"}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-2 text-xs text-slate-300 font-medium pt-1">
                         <Calendar size={13} className="text-amber-400" />
-                        <span>Period: {req.dateDisplay}</span>
+                        <span>
+                          Date: {new Date(req.date).toLocaleDateString("de-DE")}
+                        </span>
                       </div>
 
                       {req.bemerkung && (
@@ -180,7 +172,6 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
                       )}
                     </div>
 
-                    {/* Approve / Reject Buttons */}
                     <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                       <button
                         onClick={() => handleAction(req, "approved")}
@@ -188,7 +179,7 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
                         className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow"
                       >
                         <CheckCircle2 size={14} />
-                        <span>Approve ({req.totalDays}d)</span>
+                        <span>Approve</span>
                       </button>
                       <button
                         onClick={() => handleAction(req, "rejected")}
@@ -204,7 +195,6 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
               )}
             </div>
 
-            {/* Modal Footer */}
             <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
               <button
                 onClick={() => setIsModalOpen(false)}

@@ -1,31 +1,21 @@
 import React, { useState } from "react";
-import {
-  X,
-  Fuel,
-  Truck,
-  Users,
-  Calendar,
-  Filter,
-  PieChart,
-} from "lucide-react";
+import { X, Fuel, Truck, Users, Calendar } from "lucide-react";
 
 const DEFAULT_FUEL_PRICE_PER_LITER = 1.75;
 
 export default function FuelAnalyticsModal({ driverShifts, onClose }) {
-  const [activeTab, setActiveTab] = useState("vehicles"); // 'vehicles' | 'drivers'
-  const [viewMode, setViewMode] = useState("comparison"); // 'comparison' | 'breakdown'
+  const [activeTab, setActiveTab] = useState("vehicles");
+  const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
 
   const fuelShifts = driverShifts.filter((s) => parseFloat(s.liters || 0) > 0);
 
-  // Helper to get current and last month keys (YYYY-MM)
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
   const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const lastMonthKey = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, "0")}`;
 
-  // Available months for dropdown
   const availableMonths = Array.from(
     new Set(
       fuelShifts
@@ -36,13 +26,11 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
     .sort()
     .reverse();
 
-  // Filtered shifts based on dropdown
   const filteredShifts = fuelShifts.filter((s) => {
     if (selectedMonth === "all") return true;
     return s.date && s.date.startsWith(selectedMonth);
   });
 
-  // Last month vs This month shifts for comparison charts
   const thisMonthShifts = fuelShifts.filter(
     (s) => s.date && s.date.startsWith(currentMonthKey),
   );
@@ -50,13 +38,15 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
     (s) => s.date && s.date.startsWith(lastMonthKey),
   );
 
-  // Helper to aggregate data by key (vehicle or driver)
   const aggregateData = (shiftsList) => {
     return shiftsList.reduce((acc, s) => {
       const key =
         activeTab === "vehicles"
           ? s.kfz || "Unknown KFZ"
-          : s.driver_name || s.users?.name || `Driver ID: ${s.driver_id}`;
+          : s.employee_name ||
+            s.driver_name ||
+            s.users?.name ||
+            `Employee ID: ${s.employee_id}`;
       const liters = parseFloat(s.liters || 0);
       const cost = s.fuel_cost
         ? parseFloat(s.fuel_cost)
@@ -86,7 +76,6 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-slate-800 border border-slate-700 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
         <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="p-3 bg-amber-600 rounded-xl text-white">
@@ -98,7 +87,7 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
               </h3>
               <p className="text-slate-400 text-xs">
                 Compare monthly fuel efficiency and expenditure per vehicle or
-                driver.
+                employee.
               </p>
             </div>
           </div>
@@ -110,7 +99,6 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
           </button>
         </div>
 
-        {/* View Mode & Tab Controls */}
         <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <button
@@ -131,7 +119,7 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
               }`}
             >
-              <Users size={14} /> Pro Driver
+              <Users size={14} /> Pro Employee
             </button>
           </div>
 
@@ -145,7 +133,7 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Last vs. This Month Diagrams
+                Last vs. This Month
               </button>
               <button
                 onClick={() => setViewMode("breakdown")}
@@ -155,7 +143,7 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Filtered Period Breakdown
+                Filtered Breakdown
               </button>
             </div>
 
@@ -176,97 +164,92 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
           </div>
         </div>
 
-        {/* Modal Body Content */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
           {viewMode === "comparison" ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Last Month Circle / Card Diagram */}
-                <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-                    <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                      <Calendar size={16} className="text-blue-400" /> Last
-                      Month ({lastMonthKey})
-                    </h4>
-                    <span className="text-amber-400 font-extrabold text-base">
-                      {totalLastMonth.toFixed(1)} L
-                    </span>
-                  </div>
-
-                  <div className="py-4 space-y-3">
-                    {Object.keys(lastStats).length === 0 ? (
-                      <p className="text-slate-500 text-xs text-center py-4">
-                        No records for last month.
-                      </p>
-                    ) : (
-                      Object.values(lastStats).map((item) => {
-                        const pct =
-                          totalLastMonth > 0
-                            ? (item.liters / totalLastMonth) * 100
-                            : 0;
-                        return (
-                          <div key={item.name} className="space-y-1">
-                            <div className="flex justify-between text-xs text-slate-300">
-                              <span>{item.name}</span>
-                              <span className="font-semibold text-amber-400">
-                                {item.liters.toFixed(1)} L ({pct.toFixed(0)}%)
-                              </span>
-                            </div>
-                            <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                              <div
-                                className="bg-blue-500 h-2 rounded-full"
-                                style={{ width: `${pct}%` }}
-                              ></div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+                <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+                  <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                    <Calendar size={16} className="text-blue-400" /> Last Month
+                    ({lastMonthKey})
+                  </h4>
+                  <span className="text-amber-400 font-extrabold text-base">
+                    {totalLastMonth.toFixed(1)} L
+                  </span>
                 </div>
 
-                {/* This Month Circle / Card Diagram */}
-                <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-3">
-                    <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                      <Calendar size={16} className="text-amber-400" /> This
-                      Month ({currentMonthKey})
-                    </h4>
-                    <span className="text-amber-400 font-extrabold text-base">
-                      {totalThisMonth.toFixed(1)} L
-                    </span>
-                  </div>
-
-                  <div className="py-4 space-y-3">
-                    {Object.keys(currentStats).length === 0 ? (
-                      <p className="text-slate-500 text-xs text-center py-4">
-                        No records for this month.
-                      </p>
-                    ) : (
-                      Object.values(currentStats).map((item) => {
-                        const pct =
-                          totalThisMonth > 0
-                            ? (item.liters / totalThisMonth) * 100
-                            : 0;
-                        return (
-                          <div key={item.name} className="space-y-1">
-                            <div className="flex justify-between text-xs text-slate-300">
-                              <span>{item.name}</span>
-                              <span className="font-semibold text-amber-400">
-                                {item.liters.toFixed(1)} L ({pct.toFixed(0)}%)
-                              </span>
-                            </div>
-                            <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                              <div
-                                className="bg-amber-500 h-2 rounded-full"
-                                style={{ width: `${pct}%` }}
-                              ></div>
-                            </div>
+                <div className="py-4 space-y-3">
+                  {Object.keys(lastStats).length === 0 ? (
+                    <p className="text-slate-500 text-xs text-center py-4">
+                      No records for last month.
+                    </p>
+                  ) : (
+                    Object.values(lastStats).map((item) => {
+                      const pct =
+                        totalLastMonth > 0
+                          ? (item.liters / totalLastMonth) * 100
+                          : 0;
+                      return (
+                        <div key={item.name} className="space-y-1">
+                          <div className="flex justify-between text-xs text-slate-300">
+                            <span>{item.name}</span>
+                            <span className="font-semibold text-amber-400">
+                              {item.liters.toFixed(1)} L ({pct.toFixed(0)}%)
+                            </span>
                           </div>
-                        );
-                      })
-                    )}
-                  </div>
+                          <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                            <div
+                              className="bg-blue-500 h-2 rounded-full"
+                              style={{ width: `${pct}%` }}
+                            ></div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+                <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+                  <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                    <Calendar size={16} className="text-amber-400" /> This Month
+                    ({currentMonthKey})
+                  </h4>
+                  <span className="text-amber-400 font-extrabold text-base">
+                    {totalThisMonth.toFixed(1)} L
+                  </span>
+                </div>
+
+                <div className="py-4 space-y-3">
+                  {Object.keys(currentStats).length === 0 ? (
+                    <p className="text-slate-500 text-xs text-center py-4">
+                      No records for this month.
+                    </p>
+                  ) : (
+                    Object.values(currentStats).map((item) => {
+                      const pct =
+                        totalThisMonth > 0
+                          ? (item.liters / totalThisMonth) * 100
+                          : 0;
+                      return (
+                        <div key={item.name} className="space-y-1">
+                          <div className="flex justify-between text-xs text-slate-300">
+                            <span>{item.name}</span>
+                            <span className="font-semibold text-amber-400">
+                              {item.liters.toFixed(1)} L ({pct.toFixed(0)}%)
+                            </span>
+                          </div>
+                          <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                            <div
+                              className="bg-amber-500 h-2 rounded-full"
+                              style={{ width: `${pct}%` }}
+                            ></div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </div>
@@ -315,7 +298,6 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
           )}
         </div>
 
-        {/* Footer */}
         <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
           <button
             onClick={onClose}

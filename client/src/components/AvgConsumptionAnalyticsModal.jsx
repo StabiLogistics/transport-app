@@ -1,15 +1,14 @@
 import React, { useState } from "react";
-import { X, TrendingUp, Truck, Users, Calendar, Filter } from "lucide-react";
+import { X, TrendingUp, Truck, Users, Calendar } from "lucide-react";
 
 export default function AvgConsumptionAnalyticsModal({
   driverShifts,
   onClose,
 }) {
-  const [activeTab, setActiveTab] = useState("vehicles"); // 'vehicles' | 'drivers'
-  const [viewMode, setViewMode] = useState("comparison"); // 'comparison' | 'breakdown'
+  const [activeTab, setActiveTab] = useState("vehicles");
+  const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
 
-  // Valid shifts with distance > 0
   const validShifts = driverShifts.filter((s) => {
     const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
     return drove > 0;
@@ -43,13 +42,15 @@ export default function AvgConsumptionAnalyticsModal({
     (s) => s.date && s.date.startsWith(lastMonthKey),
   );
 
-  // Helper to aggregate distance, fuel, and calculate L/100km
   const aggregateConsumption = (shiftsList) => {
     return shiftsList.reduce((acc, s) => {
       const key =
         activeTab === "vehicles"
           ? s.kfz || "Unknown KFZ"
-          : s.driver_name || s.users?.name || `Driver ID: ${s.driver_id}`;
+          : s.employee_name ||
+            s.driver_name ||
+            s.users?.name ||
+            `Employee ID: ${s.employee_id}`;
       const drove = parseFloat(s.drove_km || s.ankunft_km - s.abfahrt_km || 0);
       const liters = parseFloat(s.liters || 0);
 
@@ -81,7 +82,6 @@ export default function AvgConsumptionAnalyticsModal({
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-slate-800 border border-slate-700 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
         <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="p-3 bg-emerald-600 rounded-xl text-white">
@@ -92,8 +92,8 @@ export default function AvgConsumptionAnalyticsModal({
                 Average Fuel Efficiency Analytics (L/100km)
               </h3>
               <p className="text-slate-400 text-xs">
-                Inspect vehicle and driver fuel efficiency trends and monthly
-                performance comparisons.
+                Inspect vehicle and employee fuel efficiency trends and monthly
+                comparisons.
               </p>
             </div>
           </div>
@@ -105,7 +105,6 @@ export default function AvgConsumptionAnalyticsModal({
           </button>
         </div>
 
-        {/* View Mode & Tab Controls */}
         <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <button
@@ -126,7 +125,7 @@ export default function AvgConsumptionAnalyticsModal({
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
               }`}
             >
-              <Users size={14} /> Pro Driver
+              <Users size={14} /> Pro Employee
             </button>
           </div>
 
@@ -140,7 +139,7 @@ export default function AvgConsumptionAnalyticsModal({
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Last vs. This Month Diagrams
+                Last vs. This Month
               </button>
               <button
                 onClick={() => setViewMode("breakdown")}
@@ -150,7 +149,7 @@ export default function AvgConsumptionAnalyticsModal({
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Filtered Period Breakdown
+                Filtered Breakdown
               </button>
             </div>
 
@@ -171,11 +170,9 @@ export default function AvgConsumptionAnalyticsModal({
           </div>
         </div>
 
-        {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
           {viewMode === "comparison" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Last Month Diagram */}
               <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
                 <div className="flex justify-between items-center border-b border-slate-800 pb-3">
                   <h4 className="font-bold text-white text-sm flex items-center gap-2">
@@ -198,7 +195,6 @@ export default function AvgConsumptionAnalyticsModal({
                         item.totalKm > 0
                           ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
                           : 0;
-                      // Cap scale at 40 L/100km for visual bar ratio
                       const pct = Math.min((avg / 40) * 100, 100);
 
                       return (
@@ -222,7 +218,6 @@ export default function AvgConsumptionAnalyticsModal({
                 </div>
               </div>
 
-              {/* This Month Diagram */}
               <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
                 <div className="flex justify-between items-center border-b border-slate-800 pb-3">
                   <h4 className="font-bold text-white text-sm flex items-center gap-2">
@@ -327,7 +322,6 @@ export default function AvgConsumptionAnalyticsModal({
           )}
         </div>
 
-        {/* Footer */}
         <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
           <button
             onClick={onClose}

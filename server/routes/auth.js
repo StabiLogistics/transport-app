@@ -4,40 +4,38 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const pool = require("../db");
 const { verifyToken } = require("../middleware/auth");
+
 const JWT_SECRET = process.env.JWT_SECRET;
 
-// User Login Route
+// Login Route
 router.post("/login", async (req, res) => {
+  const { email, password } = req.body;
   try {
-    const { email, password } = req.body;
-
-    const userQuery = "SELECT * FROM users WHERE email = $1";
-    const userResult = await pool.query(userQuery, [email]);
-
-    if (userResult.rows.length === 0) {
+    const userRes = await pool.query("SELECT * FROM users WHERE email = $1", [
+      email,
+    ]);
+    if (userRes.rows.length === 0) {
       return res
         .status(400)
-        .json({ success: false, error: "Invalid email or password" });
+        .json({ success: false, error: "Invalid email or password." });
     }
 
-    const user = userResult.rows[0];
-
-    const validPassword = await bcrypt.compare(password, user.password_hash);
-    if (!validPassword) {
+    const user = userRes.rows[0];
+    const isMatch = await bcrypt.compare(password, user.password_hash);
+    if (!isMatch) {
       return res
         .status(400)
-        .json({ success: false, error: "Invalid email or password" });
+        .json({ success: false, error: "Invalid email or password." });
     }
 
     const token = jwt.sign(
-      { id: user.id, role: user.role, email: user.email },
+      { id: user.id, email: user.email, role: user.role, name: user.name },
       JWT_SECRET,
-      { expiresIn: "12h" },
+      { expiresIn: "8h" },
     );
 
     res.json({
       success: true,
-      message: "Logged in successfully",
       token,
       user: {
         id: user.id,
@@ -47,27 +45,22 @@ router.post("/login", async (req, res) => {
       },
     });
   } catch (err) {
-    console.error(err.message);
+    console.error("Login error:", err.message);
     res
       .status(500)
-      .json({ success: false, error: "Server error during login" });
+      .json({ success: false, error: "Server error during login." });
   }
 });
 
-// Update Password (Self)
+// Update Password Route
 router.put("/update-password", verifyToken, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
-  const userId = req.user.id;
-
   try {
-    const userResult = await pool.query("SELECT * FROM users WHERE id = $1", [
-      userId,
+    const userRes = await pool.query("SELECT * FROM users WHERE id = $1", [
+      req.user.id,
     ]);
-    if (userResult.rows.length === 0) {
-      return res.status(404).json({ success: false, error: "User not found." });
-    }
+    const user = userRes.rows[0];
 
-    const user = userResult.rows[0];
     const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
     if (!isMatch) {
       return res
@@ -75,19 +68,20 @@ router.put("/update-password", verifyToken, async (req, res) => {
         .json({ success: false, error: "Current password is incorrect." });
     }
 
-    const hashedNewPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
     await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [
-      hashedNewPassword,
-      userId,
+      hashedPassword,
+      req.user.id,
     ]);
 
     res.json({ success: true, message: "Password updated successfully." });
   } catch (err) {
-    console.error(err.message);
+    console.error("Password update error:", err.message);
     res
       .status(500)
-      .json({ success: false, error: "Server error while updating password." });
+      .json({ success: false, error: "Server error updating password." });
   }
 });
 
+// THIS EXPORT PREVENTS THE SERVER CRASH:
 module.exports = router;

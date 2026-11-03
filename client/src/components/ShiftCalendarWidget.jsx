@@ -5,70 +5,74 @@ import {
   ChevronRight,
   Clock,
   Truck,
-  FileText,
   X,
+  Palmtree,
+  Stethoscope,
 } from "lucide-react";
 
 export default function ShiftCalendarWidget({ shifts = [] }) {
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [activeModalShift, setActiveModalShift] = useState(null);
+  const [currentDate, setCurrentDate] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() }; // 0-indexed month
+  });
+  const [activeModalDay, setActiveModalDay] = useState(null);
 
-  const currentYear = currentDate.getFullYear();
-  const currentMonth = currentDate.getMonth();
+  const { year: currentYear, month: currentMonth } = currentDate;
 
-  // FIX: Force dates stored as ~22:00 UTC (or raw ISO strings) onto the intended day
-  const getNormalizedDateKey = (dateInput) => {
+  // STRICT LOCAL STRING PARSER: Prevents any browser timezone shift by splitting raw YYYY-MM-DD strings
+  const getRawDateKey = (dateInput) => {
     if (!dateInput) return null;
-
-    // Parse incoming date
-    let dateObj = new Date(dateInput);
-
-    // If parsing fails (e.g. plain "2026-10-20" string), parse directly
-    if (isNaN(dateObj.getTime())) {
-      const parts = String(dateInput).substring(0, 10).split("-");
-      if (parts.length === 3) return `${parts[0]}-${parts[1]}-${parts[2]}`;
-      return null;
+    const str = String(dateInput);
+    if (str.length >= 10 && str.includes("-")) {
+      return str.substring(0, 10); // Extracts exact "YYYY-MM-DD" without timezone conversion
     }
-
-    // ADD 12 HOURS to bump late-night UTC timestamps (e.g., 19th at 22:00 UTC)
-    // cleanly into the intended local day (20th)
-    const correctedTime = new Date(dateObj.getTime() + 12 * 60 * 60 * 1000);
-
-    const year = correctedTime.getUTCFullYear();
-    const month = String(correctedTime.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(correctedTime.getUTCDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return null;
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
   };
 
-  // Build mapping dictionary
-  const shiftsByDate = {};
+  // Build lookup map of shifts by raw date key
+  const shiftsMap = {};
   if (Array.isArray(shifts)) {
     shifts.forEach((item) => {
       if (!item || !item.date) return;
       if (String(item.approval_status || "").toLowerCase() === "rejected")
         return;
 
-      const key = getNormalizedDateKey(item.date);
+      const key = getRawDateKey(item.date);
       if (key) {
-        if (!shiftsByDate[key]) shiftsByDate[key] = [];
-        shiftsByDate[key].push(item);
+        if (!shiftsMap[key]) shiftsMap[key] = [];
+        shiftsMap[key].push(item);
       }
     });
   }
 
-  // Month navigation
-  const handlePrevMonth = () =>
-    setCurrentDate(new Date(currentYear, currentMonth - 1, 1));
-  const handleNextMonth = () =>
-    setCurrentDate(new Date(currentYear, currentMonth + 1, 1));
+  // Month navigation handlers
+  const handlePrevMonth = () => {
+    setCurrentDate((prev) => {
+      if (prev.month === 0) {
+        return { year: prev.year - 1, month: 11 };
+      }
+      return { ...prev, month: prev.month - 1 };
+    });
+  };
 
-  // Calendar math using pure UTC to avoid local clock drift
-  const firstDayOfMonthUTC = new Date(Date.UTC(currentYear, currentMonth, 1));
-  const startingDayOfWeek = (firstDayOfMonthUTC.getUTCDay() + 6) % 7; // Monday = 0
-  const daysInCurrentMonth = new Date(
-    Date.UTC(currentYear, currentMonth + 1, 0),
-  ).getUTCDate();
+  const handleNextMonth = () => {
+    setCurrentDate((prev) => {
+      if (prev.month === 11) {
+        return { year: prev.year + 1, month: 0 };
+      }
+      return { ...prev, month: prev.month + 1 };
+    });
+  };
+
+  // Calendar Math using pure local days
+  const firstDayOfWeek =
+    (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7; // Monday = 0
+  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
   const monthNames = [
     "Januar",
@@ -100,6 +104,7 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
             type="button"
             onClick={handlePrevMonth}
             className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 transition cursor-pointer"
+            title="Vorheriger Monat"
           >
             <ChevronLeft size={16} />
           </button>
@@ -107,6 +112,7 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
             type="button"
             onClick={handleNextMonth}
             className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 transition cursor-pointer"
+            title="Nächster Monat"
           >
             <ChevronRight size={16} />
           </button>
@@ -137,27 +143,28 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
         <span>So</span>
       </div>
 
-      {/* Days Grid Matrix */}
+      {/* Matrix Grid */}
       <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-        {/* Empty cells for offset alignment */}
-        {Array.from({ length: startingDayOfWeek }).map((_, i) => (
+        {/* Empty spacers */}
+        {Array.from({ length: firstDayOfWeek }).map((_, i) => (
           <div key={`spacer-${i}`} />
         ))}
 
-        {/* Month Days */}
-        {Array.from({ length: daysInCurrentMonth }).map((_, index) => {
+        {/* Days of Month */}
+        {Array.from({ length: daysInMonth }).map((_, index) => {
           const dayNum = index + 1;
           const formattedDay = String(dayNum).padStart(2, "0");
           const formattedMonth = String(currentMonth + 1).padStart(2, "0");
           const dateKey = `${currentYear}-${formattedMonth}-${formattedDay}`;
 
-          const dayEntryList = shiftsByDate[dateKey] || [];
-          const shift = dayEntryList[0];
+          const dayShifts = shiftsMap[dateKey] || [];
+          const hasEntries = dayShifts.length > 0;
 
-          let style = "bg-slate-800/40 text-slate-400 hover:bg-slate-800";
-          let dotColor = null;
+          let cellStyle = "bg-slate-800/40 text-slate-400 hover:bg-slate-800";
+          let indicatorColor = null;
 
-          if (shift) {
+          if (hasEntries) {
+            const shift = dayShifts[0];
             const remark = (shift.bemerkung || "").toLowerCase();
             const tour = (shift.tour || "").toLowerCase();
             const isHoliday =
@@ -170,17 +177,17 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
               remark.includes("krank");
 
             if (isHoliday) {
-              style =
-                "bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold hover:bg-amber-500/30 cursor-pointer";
-              dotColor = "bg-amber-400";
+              cellStyle =
+                "bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold hover:bg-amber-500/30 cursor-pointer shadow-sm";
+              indicatorColor = "bg-amber-400";
             } else if (isSick) {
-              style =
-                "bg-red-500/20 border border-red-500/40 text-red-300 font-bold hover:bg-red-500/30 cursor-pointer";
-              dotColor = "bg-red-400";
+              cellStyle =
+                "bg-red-500/20 border border-red-500/40 text-red-200 font-bold hover:bg-red-500/30 cursor-pointer shadow-sm";
+              indicatorColor = "bg-red-400";
             } else {
-              style =
-                "bg-blue-500/20 border border-blue-500/40 text-blue-300 font-bold hover:bg-blue-500/30 cursor-pointer";
-              dotColor = "bg-blue-400";
+              cellStyle =
+                "bg-blue-500/20 border border-blue-500/40 text-blue-200 font-bold hover:bg-blue-500/30 cursor-pointer shadow-sm";
+              indicatorColor = "bg-blue-400";
             }
           }
 
@@ -188,35 +195,42 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
             <div
               key={dateKey}
               onClick={() => {
-                if (shift) {
-                  setActiveModalShift({ ...shift, formattedDate: dateKey });
+                if (hasEntries) {
+                  setActiveModalDay({ date: dateKey, shifts: dayShifts });
                 }
               }}
-              className={`h-9 rounded-xl flex flex-col items-center justify-center transition ${style}`}
+              className={`h-10 rounded-xl flex flex-col items-center justify-center transition relative ${cellStyle}`}
             >
-              <span>{dayNum}</span>
-              {dotColor && (
-                <span className={`w-1 h-1 rounded-full mt-0.5 ${dotColor}`} />
+              <span className="text-xs">{dayNum}</span>
+              {indicatorColor && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full mt-1 ${indicatorColor}`}
+                />
+              )}
+              {dayShifts.length > 1 && (
+                <span className="absolute top-1 right-1 bg-slate-900 text-[9px] font-extrabold px-1 rounded-full text-slate-300">
+                  {dayShifts.length}
+                </span>
               )}
             </div>
           );
         })}
       </div>
 
-      {/* Details Modal */}
-      {activeModalShift && (
+      {/* Day Details Modal */}
+      {activeModalDay && (
         <div
-          className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4"
-          onClick={() => setActiveModalShift(null)}
+          className="fixed inset-0 bg-black/75 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setActiveModalDay(null)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl shadow-2xl p-5 text-left text-xs space-y-3 relative text-white"
+            className="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-5 text-left text-xs space-y-4 relative text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
-              onClick={() => setActiveModalShift(null)}
-              className="absolute top-4 right-4 p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition"
+              onClick={() => setActiveModalDay(null)}
+              className="absolute top-4 right-4 p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -224,60 +238,76 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
             <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
               <CalendarIcon size={16} className="text-blue-400" />
               <h4 className="font-bold text-white text-sm">
-                Details für {activeModalShift.formattedDate}
+                Einträge für den{" "}
+                {activeModalDay.date.split("-").reverse().join(".")}
               </h4>
             </div>
 
-            <div className="space-y-2 text-slate-300">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Typ:</span>
-                <span className="font-bold uppercase bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
-                  {activeModalShift.shift_type ||
-                    activeModalShift.tour ||
-                    "Regulär"}
-                </span>
-              </div>
+            <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+              {activeModalDay.shifts.map((s, idx) => {
+                const remark = (s.bemerkung || "").toLowerCase();
+                const tour = (s.tour || "").toLowerCase();
+                const isHoliday =
+                  s.shift_type === "urlaub" ||
+                  tour.includes("urlaub") ||
+                  remark.includes("urlaub");
+                const isSick =
+                  s.shift_type === "krank" ||
+                  tour.includes("krank") ||
+                  remark.includes("krank");
 
-              {activeModalShift.shift_start &&
-                activeModalShift.shift_start !== "00:00" && (
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-400 flex items-center gap-1">
-                      <Clock size={12} /> Arbeitszeit:
-                    </span>
-                    <span className="font-semibold text-white">
-                      {activeModalShift.shift_start} -{" "}
-                      {activeModalShift.shift_end}
-                    </span>
+                return (
+                  <div
+                    key={s.id || idx}
+                    className="bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold uppercase text-white flex items-center gap-1.5">
+                        {isHoliday ? (
+                          <span className="text-amber-400 flex items-center gap-1">
+                            <Palmtree size={14} /> Urlaub
+                          </span>
+                        ) : isSick ? (
+                          <span className="text-red-400 flex items-center gap-1">
+                            <Stethoscope size={14} /> Krankmeldung
+                          </span>
+                        ) : (
+                          <span className="text-blue-400 flex items-center gap-1">
+                            <Truck size={14} /> {s.tour || "Schicht"}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[10px] bg-slate-900 px-2 py-0.5 rounded text-slate-400 font-mono">
+                        {s.role_played || "driver"}
+                      </span>
+                    </div>
+
+                    {!isHoliday &&
+                      !isSick &&
+                      s.shift_start &&
+                      s.shift_start !== "00:00" && (
+                        <div className="flex items-center gap-1.5 text-slate-300 font-medium">
+                          <Clock size={13} className="text-slate-400" />
+                          <span>
+                            {s.shift_start} - {s.shift_end} ({s.kfz || "N/A"})
+                          </span>
+                        </div>
+                      )}
+
+                    {s.bemerkung && (
+                      <p className="bg-slate-900/60 p-2 rounded-lg italic text-slate-300 border border-slate-800">
+                        "{s.bemerkung}"
+                      </p>
+                    )}
                   </div>
-                )}
-
-              {activeModalShift.tour && (
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-400 flex items-center gap-1">
-                    <Truck size={12} /> Tour / KFZ:
-                  </span>
-                  <span className="font-semibold text-white">
-                    {activeModalShift.tour} ({activeModalShift.kfz || "N/A"})
-                  </span>
-                </div>
-              )}
-
-              {activeModalShift.bemerkung && (
-                <div className="pt-2 border-t border-slate-800">
-                  <span className="text-slate-400 flex items-center gap-1 mb-1">
-                    <FileText size={12} /> Bemerkung:
-                  </span>
-                  <p className="bg-slate-800/80 p-2 rounded-lg text-slate-300 italic border border-slate-700/50">
-                    "{activeModalShift.bemerkung}"
-                  </p>
-                </div>
-              )}
+                );
+              })}
             </div>
 
             <button
               type="button"
-              onClick={() => setActiveModalShift(null)}
-              className="w-full mt-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl transition cursor-pointer"
+              onClick={() => setActiveModalDay(null)}
+              className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl transition cursor-pointer"
             >
               Schließen
             </button>

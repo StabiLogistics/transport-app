@@ -3,29 +3,22 @@ const router = express.Router();
 const pool = require("../db");
 const { verifyToken } = require("../middleware/auth");
 
-// Helper function to calculate yearly & monthly leave stats and shifts
-async function getLeaveStats(userId, roleType) {
+async function getLeaveStats(userId) {
   const currentYear = new Date().getFullYear();
 
-  // 1. Fetch user allowance (defaults to 30)
   const userRes = await pool.query(
-    `SELECT COALESCE(annual_holiday_allowance, 30) AS allowance FROM users WHERE id = $1`,
+    `SELECT COALESCE(annual_allowance, 30) AS allowance FROM users WHERE id = $1`,
     [userId],
   );
   const allowance = userRes.rows[0]?.allowance || 30;
 
-  // 2. Fetch shifts depending on role table
-  const tableName = roleType === "driver" ? "driver_shifts" : "codriver_shifts";
-  const idColumn = roleType === "driver" ? "driver_id" : "codriver_id";
-
   const shiftsRes = await pool.query(
-    `SELECT * FROM ${tableName} WHERE ${idColumn} = $1 ORDER BY date DESC`,
+    `SELECT * FROM shifts WHERE employee_id = $1 ORDER BY date DESC`,
     [userId],
   );
 
   const shifts = shiftsRes.rows;
 
-  // 3. Compute yearly holiday & sick leaves
   const isHoliday = (s) => {
     const r = (s.bemerkung || "").toLowerCase();
     return (
@@ -64,25 +57,9 @@ async function getLeaveStats(userId, roleType) {
   };
 }
 
-// Unified GET /leave-stats (Handles both /api/driver/leave-stats and /api/codriver/leave-stats)
 router.get("/leave-stats", verifyToken, async (req, res) => {
   try {
-    const role = req.user.role;
-    let roleType = "driver";
-
-    if (role === "fahrer") {
-      roleType = "driver";
-    } else if (
-      role === "coDriver" ||
-      role === "beifahrer" ||
-      role === "codriver"
-    ) {
-      roleType = "codriver";
-    } else {
-      return res.status(403).json({ success: false, error: "Access denied." });
-    }
-
-    const stats = await getLeaveStats(req.user.id, roleType);
+    const stats = await getLeaveStats(req.user.id);
     res.json(stats);
   } catch (err) {
     console.error("Error fetching leave stats:", err.message);
