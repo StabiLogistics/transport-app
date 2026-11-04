@@ -37,7 +37,6 @@ export default function ShiftLogsAnalyticsModal({
     now.getMonth() + 1,
   ).padStart(2, "0")}`;
 
-  // Get unique months for filter dropdown
   const allDates = [
     ...driverShifts.map((s) => s.date),
     ...coDriverShifts.map((s) => s.date),
@@ -49,7 +48,6 @@ export default function ShiftLogsAnalyticsModal({
     .sort()
     .reverse();
 
-  // Helper to filter by month
   const filterByMonth = (list) => {
     return list.filter((s) => {
       if (!s.date) return false;
@@ -63,7 +61,6 @@ export default function ShiftLogsAnalyticsModal({
   const filteredDrivers = filterByMonth(driverShifts);
   const filteredCoDrivers = filterByMonth(coDriverShifts);
 
-  // Group shifts by user for individual profile summaries
   const groupByUser = (shifts, roleName) => {
     return shifts.reduce((acc, s) => {
       const name =
@@ -84,9 +81,22 @@ export default function ShiftLogsAnalyticsModal({
       }
 
       const remark = (s.bemerkung || "").toLowerCase();
-      if (remark.includes("urlaub") || remark.includes("holiday")) {
+      const tourStr = (s.tour || "").toLowerCase();
+      if (
+        s.shift_type === "urlaub" ||
+        tourStr === "urlaub" ||
+        tourStr.includes("urlaub") ||
+        remark.includes("urlaub") ||
+        remark.includes("holiday")
+      ) {
         acc[name].holidays += 1;
-      } else if (remark.includes("krank") || remark.includes("sick")) {
+      } else if (
+        s.shift_type === "krank" ||
+        tourStr === "krankmeldung" ||
+        tourStr.includes("krank") ||
+        remark.includes("krank") ||
+        remark.includes("sick")
+      ) {
         acc[name].sickLeaves += 1;
       } else {
         acc[name].regularShifts += 1;
@@ -111,7 +121,6 @@ export default function ShiftLogsAnalyticsModal({
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-slate-800 border border-slate-700 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Modal Header */}
         <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="p-3 bg-teal-600 rounded-xl text-white">
@@ -135,7 +144,6 @@ export default function ShiftLogsAnalyticsModal({
           </button>
         </div>
 
-        {/* Top Summary & Month Selector */}
         <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-6 text-sm">
             <div>
@@ -184,7 +192,6 @@ export default function ShiftLogsAnalyticsModal({
           </div>
         </div>
 
-        {/* Search Bar */}
         <div className="p-4 bg-slate-800/80 border-b border-slate-700">
           <div className="relative">
             <Search
@@ -201,7 +208,6 @@ export default function ShiftLogsAnalyticsModal({
           </div>
         </div>
 
-        {/* User Shifts Breakdown Body */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">
           {combinedUserList.length === 0 ? (
             <p className="text-slate-500 text-center py-8 text-sm">
@@ -213,7 +219,6 @@ export default function ShiftLogsAnalyticsModal({
                 key={user.name}
                 className="bg-slate-900 border border-slate-700 rounded-xl p-5 space-y-4"
               >
-                {/* User Header Info */}
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-800 pb-3">
                   <div>
                     <h4 className="text-base font-bold text-white flex items-center gap-2">
@@ -246,14 +251,22 @@ export default function ShiftLogsAnalyticsModal({
                   </div>
                 </div>
 
-                {/* Individual Shifts Log List */}
                 <div className="space-y-2">
                   {user.shifts.map((s, idx) => {
                     const remark = (s.bemerkung || "").toLowerCase();
+                    const tourStr = (s.tour || "").toLowerCase();
                     const isHoliday =
-                      remark.includes("urlaub") || remark.includes("holiday");
+                      s.shift_type === "urlaub" ||
+                      tourStr === "urlaub" ||
+                      tourStr.includes("urlaub") ||
+                      remark.includes("urlaub") ||
+                      remark.includes("holiday");
                     const isSick =
-                      remark.includes("krank") || remark.includes("sick");
+                      s.shift_type === "krank" ||
+                      tourStr === "krankmeldung" ||
+                      tourStr.includes("krank") ||
+                      remark.includes("krank") ||
+                      remark.includes("sick");
 
                     return (
                       <div
@@ -297,7 +310,6 @@ export default function ShiftLogsAnalyticsModal({
           )}
         </div>
 
-        {/* Modal Footer */}
         <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
           <button
             onClick={onClose}

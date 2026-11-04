@@ -13,38 +13,39 @@ async function getLeaveStats(userId) {
   const allowance = userRes.rows[0]?.allowance || 30;
 
   const shiftsRes = await pool.query(
-    `SELECT * FROM shifts WHERE employee_id = $1 ORDER BY date DESC`,
+    `SELECT id, date::text as date, shift_start, shift_end, tour, kfz, COALESCE(abfahrt_km, 0) as abfahrt_km, COALESCE(ankunft_km, 0) as ankunft_km, COALESCE(drove_km, 0) as drove_km, bemerkung, shift_type, approval_status, role_played FROM shifts WHERE employee_id = $1`,
     [userId],
   );
 
-  const shifts = shiftsRes.rows;
+  const vacationsRes = await pool.query(
+    `SELECT id, date::text as date, COALESCE(approval_status, status, 'approved') AS approval_status, bemerkung, 'urlaub' AS shift_type FROM vacations WHERE employee_id = $1`,
+    [userId],
+  );
 
-  const isHoliday = (s) => {
-    const r = (s.bemerkung || "").toLowerCase();
-    return (
-      s.shift_type === "urlaub" ||
-      s.tour === "Urlaub" ||
-      r.includes("urlaub") ||
-      r.includes("holiday")
-    );
-  };
+  const sickRes = await pool.query(
+    `SELECT id, date::text as date, COALESCE(approval_status, status, 'approved') AS approval_status, bemerkung, 'krank' AS shift_type FROM sick_leaves WHERE employee_id = $1`,
+    [userId],
+  );
 
-  const isSick = (s) => {
-    const r = (s.bemerkung || "").toLowerCase();
-    return (
-      s.shift_type === "krank" ||
-      s.tour === "Krankmeldung" ||
-      r.includes("krank") ||
-      r.includes("sick")
-    );
-  };
+  const allShifts = [
+    ...shiftsRes.rows,
+    ...vacationsRes.rows,
+    ...sickRes.rows,
+  ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
-  const yearlyShifts = shifts.filter(
+  const yearlyRecords = allShifts.filter(
     (s) => s.date && new Date(s.date).getFullYear() === currentYear,
   );
 
-  const takenYearlyHolidays = yearlyShifts.filter(isHoliday).length;
-  const yearlySickDays = yearlyShifts.filter(isSick).length;
+  const takenYearlyHolidays = yearlyRecords.filter(
+    (s) =>
+      s.shift_type === "urlaub" &&
+      (s.approval_status === "approved" || !s.approval_status),
+  ).length;
+
+  const yearlySickDays = yearlyRecords.filter(
+    (s) => s.shift_type === "krank",
+  ).length;
 
   return {
     success: true,
@@ -53,7 +54,7 @@ async function getLeaveStats(userId) {
     takenYearlyHolidays,
     remainingHolidays: Math.max(0, allowance - takenYearlyHolidays),
     yearlySickDays,
-    shifts,
+    shifts: allShifts,
   };
 }
 

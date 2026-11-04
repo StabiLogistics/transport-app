@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 .counter {
   font-size: 16px;
   padding: 5px 10px;
@@ -167,7 +169,7 @@
 
   &::before,
   &::after {
-    content: '';
+    content: "";
     position: absolute;
     top: -4.5px;
     border: 5px solid transparent;
@@ -181,4 +183,24 @@
     right: 0;
     border-right-color: var(--border);
   }
+}
+
+@keyframes logoGlow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 8px rgba(59, 130, 246, 0.4),
+      0 0 15px rgba(59, 130, 246, 0.2);
+    border-color: rgba(59, 130, 246, 0.5);
+  }
+  50% {
+    box-shadow:
+      0 0 16px rgba(59, 130, 246, 0.7),
+      0 0 25px rgba(59, 130, 246, 0.4);
+    border-color: rgba(96, 165, 250, 0.8);
+  }
+}
+
+.animate-logo-glow {
+  animation: logoGlow 3s ease-in-out infinite;
 }

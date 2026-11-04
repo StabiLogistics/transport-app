@@ -11,10 +11,14 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
   const fuelShifts = driverShifts.filter((s) => parseFloat(s.liters || 0) > 0);
 
   const now = new Date();
-  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const currentMonthKey = `${now.getFullYear()}-${String(
+    now.getMonth() + 1,
+  ).padStart(2, "0")}`;
 
   const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const lastMonthKey = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, "0")}`;
+  const lastMonthKey = `${lastMonthDate.getFullYear()}-${String(
+    lastMonthDate.getMonth() + 1,
+  ).padStart(2, "0")}`;
 
   const availableMonths = Array.from(
     new Set(

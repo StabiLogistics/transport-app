@@ -83,5 +83,4 @@ router.put("/update-password", verifyToken, async (req, res) => {
   }
 });
 
-// THIS EXPORT PREVENTS THE SERVER CRASH:
 module.exports = router;

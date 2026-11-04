@@ -32,6 +32,8 @@ import ShiftCalendarWidget from "./ShiftCalendarWidget.jsx";
 import AdminDamageAlertsWidget, {
   DamageReportsView,
 } from "./AdminDamageAlertsWidget";
+import VehiclePerformanceView from "./VehiclePerformanceView.jsx";
+import stabiLogo from "../assets/stabi_logistics_logo.jpg";
 
 const formatDate = (isoString) => {
   if (!isoString) return "";
@@ -50,9 +52,9 @@ const toCleanDate = (val) => {
   }
   const d = new Date(val);
   if (isNaN(d.getTime())) return String(val).substring(0, 10);
-  const year = d.getUTCFullYear();
-  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 };
 
@@ -184,6 +186,9 @@ export default function AdminDashboard() {
   const [editingShift, setEditingShift] = useState(null);
   const [editFormData, setEditFormData] = useState({});
   const [showDrivenModal, setShowDrivenModal] = useState(false);
+  const [showVehiclePerformanceModal, setShowVehiclePerformanceModal] =
+    useState(false);
+  const [reportedDamages, setReportedDamages] = useState([]);
 
   const currentYearMonthFuel = `${new Date().getFullYear()}-${String(
     new Date().getMonth() + 1,
@@ -215,15 +220,26 @@ export default function AdminDashboard() {
 
     try {
       const token = localStorage.getItem("token");
-      const response = await axios.get("http://localhost:5001/api/admin/kpis", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const [response, damagesRes] = await Promise.all([
+        axios.get("http://localhost:5001/api/admin/kpis", {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        axios
+          .get("http://localhost:5001/api/admin/vehicle-damages", {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          .catch(() => null),
+      ]);
 
       const data = response.data;
       const summary = data.companySummary || {};
       const allShifts = data.shifts || [];
 
       setAllUnifiedShifts(allShifts);
+
+      if (damagesRes?.data?.damages) {
+        setReportedDamages(damagesRes.data.damages);
+      }
 
       const driverData = allShifts.filter(
         (s) => s.role_played === "driver" || s.role_played === "fahrer",
@@ -390,53 +406,65 @@ export default function AdminDashboard() {
 
   return (
     <div className="space-y-6 relative">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-800 border border-slate-700 rounded-xl p-6 shadow-xl">
-        <div className="flex items-center space-x-3">
-          <div className="p-3 bg-blue-600 rounded-lg text-white">
-            <Shield size={28} />
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-white">
-              Admin Command Center
-            </h2>
-            <p className="text-slate-400 text-sm">
-              Vollständige Verwaltungsrechte zum Bearbeiten und Löschen.
-            </p>
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
+        <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-blue-600 rounded-xl text-white shadow-md">
+              <Shield size={26} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-white tracking-wide">
+                Admin
+              </h2>
+              <p className="text-slate-400 text-xs">
+                Vollständige Verwaltungsrechte zum Bearbeiten und Löschen.
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-900/60 p-1 rounded-lg border border-slate-700">
-            <button
-              onClick={() => setAdminView("dashboard")}
-              className={`px-3 py-1.5 rounded-md font-medium text-xs cursor-pointer transition ${
-                adminView === "dashboard"
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              Command Center
-            </button>
-            <button
-              onClick={() => setAdminView("users")}
-              className={`px-3 py-1.5 rounded-md font-medium text-xs cursor-pointer transition ${
-                adminView === "users"
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              Benutzer verwalten
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setAdminView("dashboard")}
+            className={`px-4 py-2 rounded-xl font-bold text-xs cursor-pointer transition border ${
+              adminView === "dashboard"
+                ? "bg-blue-600 text-white border-blue-500 shadow-lg"
+                : "bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500 hover:text-white"
+            }`}
+          >
+            Command Center
+          </button>
 
-            <AdminDamageAlertsWidget
-              activeView={adminView}
-              onViewChange={setAdminView}
-            />
-          </div>
+          <button
+            onClick={() => setAdminView("users")}
+            className={`px-4 py-2 rounded-xl font-bold text-xs cursor-pointer transition border ${
+              adminView === "users"
+                ? "bg-blue-600 text-white border-blue-500 shadow-lg"
+                : "bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500 hover:text-white"
+            }`}
+          >
+            Benutzer verwalten
+          </button>
+
+          <AdminDamageAlertsWidget
+            activeView={adminView}
+            onViewChange={setAdminView}
+          />
+
+          <button
+            onClick={() => setAdminView("performance")}
+            className={`px-4 py-2 rounded-xl font-bold text-xs cursor-pointer transition border ${
+              adminView === "performance"
+                ? "bg-blue-600 text-white border-blue-500 shadow-lg"
+                : "bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500 hover:text-white"
+            }`}
+          >
+            Fahrzeug-Performance 🚚
+          </button>
 
           <button
             onClick={() => setShowUserModal(true)}
-            className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer"
+            className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-lg border border-blue-400/40"
           >
             <UserPlus size={14} />
             <span>Benutzer hinzufügen</span>
@@ -445,10 +473,10 @@ export default function AdminDashboard() {
           <button
             onClick={fetchAdminData}
             disabled={loading}
-            className="flex items-center justify-center space-x-2 bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer"
+            className="flex items-center justify-center space-x-1.5 bg-slate-700 hover:bg-slate-600 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer border border-slate-600"
           >
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            <span>{loading ? "Loading..." : "Aktualisieren"}</span>
+            <span>{loading ? "..." : "Aktualisieren"}</span>
           </button>
         </div>
       </div>
@@ -463,6 +491,11 @@ export default function AdminDashboard() {
         <UserManagement />
       ) : adminView === "damages" ? (
         <DamageReportsView />
+      ) : adminView === "performance" ? (
+        <VehiclePerformanceView
+          shifts={allUnifiedShifts}
+          damages={reportedDamages}
+        />
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -545,7 +578,6 @@ export default function AdminDashboard() {
             <AttendanceTrendWidget />
           </div>
 
-          {/* UNIFIED STAFF SUBMISSIONS TABLE WITH DURATION & RANGE GROUPING */}
           <div className="bg-slate-800 border border-slate-700 rounded-xl shadow-xl overflow-hidden">
             <div className="flex border-b border-slate-700 bg-slate-800/80 items-center justify-between px-6 py-4">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -718,7 +750,6 @@ export default function AdminDashboard() {
         </>
       )}
 
-      {/* CREATE USER MODAL */}
       {showUserModal && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-6 text-white">
@@ -831,7 +862,6 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* EDIT SHIFT MODAL */}
       {editingShift && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl p-6">

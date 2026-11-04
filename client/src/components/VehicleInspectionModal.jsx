@@ -6,7 +6,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { supabase } from "../supabaseClient"; // ✅ Import your Supabase client instance
+import { supabase } from "../supabaseClient";
 
 export default function VehicleInspectionModal({
   isOpen,
@@ -46,15 +46,13 @@ export default function VehicleInspectionModal({
     let damage_photo_url = null;
 
     try {
-      // Upload damage photo if attached
       if (checklist.has_damage && photoFile) {
         const fileExt = photoFile.name.split(".").pop();
         const safeKfz = (kfz || "vehicle").replace(/[^a-zA-Z0-9]/g, "_");
         const fileName = `damage_${Date.now()}_${safeKfz}.${fileExt}`;
 
-        // Upload to the correct 'damages' bucket
         const { error: uploadError } = await supabase.storage
-          .from("damages") // ✅ Matches the Supabase storage bucket name
+          .from("damages")
           .upload(fileName, photoFile, {
             cacheControl: "3600",
             upsert: false,
@@ -62,7 +60,6 @@ export default function VehicleInspectionModal({
 
         if (uploadError) throw uploadError;
 
-        // Get public URL
         const { data: urlData } = supabase.storage
           .from("damages")
           .getPublicUrl(fileName);
@@ -70,7 +67,6 @@ export default function VehicleInspectionModal({
         damage_photo_url = urlData.publicUrl;
       }
 
-      // Return payload to parent component / shift form
       onComplete({
         ...checklist,
         damage_photo_url,
@@ -90,7 +86,6 @@ export default function VehicleInspectionModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-6 text-white">
-        {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-teal-500/10 text-teal-400 rounded-xl border border-teal-500/20">
@@ -116,7 +111,6 @@ export default function VehicleInspectionModal({
           </button>
         </div>
 
-        {/* 30-Second Quick Checklist Options */}
         <div className="grid grid-cols-2 gap-3">
           {[
             { id: "tires_ok", label: "Reifen / Druck (Tires)" },
@@ -147,7 +141,6 @@ export default function VehicleInspectionModal({
           ))}
         </div>
 
-        {/* Damage Check Toggle */}
         <div className="border-t border-slate-800 pt-4">
           <label className="flex items-center gap-3 cursor-pointer bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
             <input
@@ -172,7 +165,6 @@ export default function VehicleInspectionModal({
           </label>
         </div>
 
-        {/* Conditional Damage Report & Photo Attachment */}
         {checklist.has_damage && (
           <div className="space-y-3 bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl">
             <div>
@@ -217,7 +209,6 @@ export default function VehicleInspectionModal({
           </div>
         )}
 
-        {/* Modal Action Buttons */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <button
             type="button"

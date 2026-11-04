@@ -18,7 +18,6 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Create User Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newUserForm, setNewUserForm] = useState({
     name: "",
@@ -28,7 +27,6 @@ export default function UserManagement() {
   });
   const [createMsg, setCreateMsg] = useState({ error: "", success: "" });
 
-  // Reset Password Modal State
   const [resetTargetUser, setResetTargetUser] = useState(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetMsg, setResetMsg] = useState({ error: "", success: "" });
@@ -54,7 +52,6 @@ export default function UserManagement() {
     fetchUsers();
   }, [fetchUsers]);
 
-  // Handle Create User
   const handleCreateUser = async (e) => {
     e.preventDefault();
     setCreateMsg({ error: "", success: "" });
@@ -84,7 +81,6 @@ export default function UserManagement() {
     }
   };
 
-  // Handle Reset Password
   const handleResetPassword = async (e) => {
     e.preventDefault();
     setResetMsg({ error: "", success: "" });
@@ -114,7 +110,6 @@ export default function UserManagement() {
     }
   };
 
-  // Filter users by name, email, or role
   const filteredUsers = users.filter((u) => {
     const query = searchQuery.toLowerCase();
     return (
@@ -124,7 +119,6 @@ export default function UserManagement() {
     );
   });
 
-  // Badge helper for role colors
   const getRoleBadge = (role) => {
     switch (role) {
       case "admin":
@@ -150,7 +144,6 @@ export default function UserManagement() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-800 border border-slate-700 rounded-xl p-6 shadow-xl">
         <div className="flex items-center space-x-3">
           <div className="p-3 bg-blue-600 rounded-lg text-white">
@@ -191,9 +184,7 @@ export default function UserManagement() {
         </div>
       )}
 
-      {/* Search Bar & Table Container */}
       <div className="bg-slate-800 border border-slate-700 rounded-xl shadow-xl overflow-hidden">
-        {/* Search Input Header */}
         <div className="p-4 bg-slate-800/80 border-b border-slate-700 flex items-center gap-3">
           <div className="relative flex-1">
             <Search
@@ -213,7 +204,6 @@ export default function UserManagement() {
           </span>
         </div>
 
-        {/* Users Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="bg-slate-900/80 text-xs text-slate-400 uppercase border-b border-slate-700">
@@ -266,7 +256,6 @@ export default function UserManagement() {
         </div>
       </div>
 
-      {/* CREATE USER MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-6">
@@ -379,7 +368,6 @@ export default function UserManagement() {
         </div>
       )}
 
-      {/* RESET PASSWORD MODAL */}
       {resetTargetUser && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-800 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-6">

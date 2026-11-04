@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import "./App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import axios from "axios";
 import Login from "./components/Login";
@@ -6,6 +7,7 @@ import UnifiedEmployeeDashboard from "./components/UnifiedEmployeeDashboard";
 import AdminDashboard from "./components/AdminDashboard";
 import NotFound from "./components/NotFound";
 import { LogOut, User, Truck } from "lucide-react";
+import stabiLogo from "./assets/stabi_logistics_logo.jpg";
 
 // Setup global Axios response interceptor for token expiration auto-logout
 axios.interceptors.response.use(
@@ -57,18 +59,34 @@ export default function App() {
             ) : (
               <div className="min-h-screen bg-slate-900 text-white flex flex-col">
                 <header className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex justify-between items-center shadow-md">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2 bg-blue-600 rounded-lg text-white">
-                      <Truck size={24} />
+                  {/* Logo & Brand Container matched to Logo Navy & Slate Palette */}
+                  <div className="flex items-center space-x-4 bg-slate-900/90 border border-blue-900/50 rounded-2xl p-3 px-4 shadow-[0_0_20px_rgba(30,58,138,0.25)] backdrop-blur-md">
+                    <div className="relative p-1 bg-gradient-to-tr from-blue-900 via-blue-700 to-slate-600 rounded-2xl shadow-lg logo-glow-pulse group cursor-pointer">
+                      <div className="bg-slate-950 p-2 rounded-xl flex items-center justify-center">
+                        <img
+                          src={stabiLogo}
+                          alt="STABI Logistics Logo"
+                          className="h-10 w-auto object-contain transition-transform duration-700 group-hover:scale-110 group-hover:rotate-3"
+                        />
+                      </div>
                     </div>
+
                     <div>
-                      <h1 className="font-bold text-lg">
-                        Transport Manager Portal
-                      </h1>
-                      <p className="text-xs text-slate-400">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs uppercase tracking-widest font-extrabold bg-gradient-to-r from-blue-400 to-slate-300 bg-clip-text text-transparent">
+                          STABI Logistics
+                        </span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
+                      </div>
+                      <h1 className="text-lg font-black tracking-tight text-white flex items-center gap-1.5">
                         {user.role === "admin"
-                          ? "Administrator Portal"
-                          : "Employee Portal"}
+                          ? "Command Center"
+                          : "Operations Portal"}
+                      </h1>
+                      <p className="text-[11px] text-slate-400 font-medium">
+                        {user.role === "admin"
+                          ? "Zentrale Flotten- & Verwaltungssteuerung"
+                          : `Eingeloggt als ${user?.name || "Mitarbeiter"}`}
                       </p>
                     </div>
                   </div>
