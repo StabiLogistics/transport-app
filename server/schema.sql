@@ -1,5 +1,4 @@
 -- 1. USERS TABLE
--- Stores system access roles: 'admin' or 'employee'
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
@@ -10,8 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 2. UNIFIED SHIFTS TABLE
--- Captures daily operational roles via role_played ('driver' or 'codriver')
+-- 2. SHIFTS TABLE (Strictly Working Shifts)
 CREATE TABLE IF NOT EXISTS shifts (
     id SERIAL PRIMARY KEY,
     employee_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
@@ -28,9 +26,55 @@ CREATE TABLE IF NOT EXISTS shifts (
     abfahrt_km INT DEFAULT 0,
     ankunft_km INT DEFAULT 0,
     drove_km INT GENERATED ALWAYS AS (ankunft_km - abfahrt_km) STORED,
+    
+    bemerkung TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 3. VACATIONS TABLE (Normalized Range Tracking)
+CREATE TABLE IF NOT EXISTS vacations (
+    id SERIAL PRIMARY KEY,
+    employee_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+    date DATE NOT NULL,
+    start_date DATE,
+    end_date DATE,
+    approval_status VARCHAR(50) DEFAULT 'pending',
+    bemerkung TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. SICK LEAVES TABLE (Normalized Range Tracking)
+CREATE TABLE IF NOT EXISTS sick_leaves (
+    id SERIAL PRIMARY KEY,
+    employee_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+    date DATE NOT NULL,
+    start_date DATE,
+    end_date DATE,
+    approval_status VARCHAR(50) DEFAULT 'approved',
+    bemerkung TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. FUEL LOGS TABLE (Normalized Refueling Records)
+CREATE TABLE IF NOT EXISTS fuel_logs (
+    id SERIAL PRIMARY KEY,
+    shift_id INT REFERENCES shifts(id) ON DELETE CASCADE,
+    employee_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+    kfz VARCHAR(50) NOT NULL,
+    date DATE NOT NULL,
     tanken_km INT DEFAULT 0,
     liters DECIMAL(6,2) DEFAULT 0.00,
-    
+    cost DECIMAL(8,2) DEFAULT 0.00,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. VEHICLE INSPECTIONS TABLE (Normalized Pre-Shift Checklist & Damage)
+CREATE TABLE IF NOT EXISTS vehicle_inspections (
+    id SERIAL PRIMARY KEY,
+    shift_id INT REFERENCES shifts(id) ON DELETE CASCADE,
+    employee_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+    kfz VARCHAR(50) NOT NULL,
+    date DATE NOT NULL,
     tires_ok BOOLEAN DEFAULT TRUE,
     lights_ok BOOLEAN DEFAULT TRUE,
     fluids_ok BOOLEAN DEFAULT TRUE,
@@ -38,7 +82,5 @@ CREATE TABLE IF NOT EXISTS shifts (
     has_damage BOOLEAN DEFAULT FALSE,
     damage_notes TEXT,
     damage_photo_url TEXT,
-    
-    bemerkung TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

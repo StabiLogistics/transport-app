@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import axios from "axios";
 import {
   Users,
@@ -33,20 +33,26 @@ const formatDate = (isoString) => {
   });
 };
 
-const toCleanDate = (val) => {
-  if (!val) return "";
-  if (typeof val === "string" && val.length >= 10 && val.includes("-")) {
-    return val.substring(0, 10);
+const calculateShiftHours = (s) => {
+  const existing = parseFloat(s.total_hours);
+  if (!isNaN(existing) && existing > 0) return existing;
+
+  if (s.shift_start && s.shift_end) {
+    try {
+      const [startH, startM] = s.shift_start.split(":").map(Number);
+      const [endH, endM] = s.shift_end.split(":").map(Number);
+      const startMinutes = startH * 60 + (startM || 0);
+      const endMinutes = endH * 60 + (endM || 0);
+      let diff = endMinutes - startMinutes;
+      if (diff < 0) diff += 24 * 60;
+      return parseFloat((diff / 60).toFixed(2));
+    } catch {
+      return 0.0;
+    }
   }
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return String(val).substring(0, 10);
-  const year = d.getUTCFullYear();
-  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return 0.0;
 };
 
-// Helper to group contiguous leave dates together for admin logs
 const groupContiguousShifts = (shiftsList) => {
   const sorted = [...shiftsList].sort(
     (a, b) => new Date(a.date) - new Date(b.date),
@@ -60,18 +66,23 @@ const groupContiguousShifts = (shiftsList) => {
     const tourStr = (current.tour || "").toLowerCase();
     const isHoliday =
       current.shift_type === "urlaub" ||
+      tourStr === "urlaub" ||
       tourStr.includes("urlaub") ||
-      remark.includes("urlaub");
+      remark.includes("urlaub") ||
+      remark.includes("holiday");
     const isSick =
       current.shift_type === "krank" ||
+      tourStr === "krankmeldung" ||
       tourStr.includes("krank") ||
-      remark.includes("krank");
+      remark.includes("krank") ||
+      remark.includes("sick");
 
     if (!isHoliday && !isSick) {
       result.push({
         ...current,
         isGroup: false,
         displayDate: formatDate(current.date),
+        calculatedHours: calculateShiftHours(current),
       });
       i++;
       continue;
@@ -85,12 +96,16 @@ const groupContiguousShifts = (shiftsList) => {
       const nextRemark = (next.bemerkung || "").toLowerCase();
       const nextHoliday =
         next.shift_type === "urlaub" ||
+        nextTour === "urlaub" ||
         nextTour.includes("urlaub") ||
-        nextRemark.includes("urlaub");
+        nextRemark.includes("urlaub") ||
+        nextRemark.includes("holiday");
       const nextSick =
         next.shift_type === "krank" ||
+        nextTour === "krankmeldung" ||
         nextTour.includes("krank") ||
-        nextRemark.includes("krank");
+        nextRemark.includes("krank") ||
+        nextRemark.includes("sick");
 
       const sameType = (isHoliday && nextHoliday) || (isSick && nextSick);
       const sameStatus = next.approval_status === current.approval_status;
@@ -115,12 +130,14 @@ const groupContiguousShifts = (shiftsList) => {
         isGroup: true,
         groupItems: group,
         displayDate: `${startDate} bis ${endDate} (${group.length} Tage)`,
+        calculatedHours: 0,
       });
     } else {
       result.push({
         ...current,
         isGroup: false,
         displayDate: formatDate(current.date),
+        calculatedHours: 0,
       });
     }
     i = j;
@@ -132,23 +149,25 @@ export default function ShiftLogsPage({ onBack }) {
   const [loading, setLoading] = useState(false);
   const [usersData, setUsersData] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [timeFilter, setTimeFilter] = useState("month"); // 'month' | 'year' | 'all'
+  const [timeFilter, setTimeFilter] = useState("month");
   const [selectedMonth, setSelectedMonth] = useState(
     `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(
       2,
       "0",
     )}`,
   );
+  const [selectedYear, setSelectedYear] = useState(
+    String(new Date().getFullYear()),
+  );
   const [selectedUserDetail, setSelectedUserDetail] = useState(null);
 
-  // Email Sharing Modal State
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState("");
   const [emailSending, setEmailSending] = useState(false);
   const [emailSuccess, setEmailSuccess] = useState("");
   const [emailError, setEmailError] = useState("");
   const [updatingStatusId, setUpdatingStatusId] = useState(null);
-  const [inspectModalTab, setInspectModalTab] = useState("calendar"); // "calendar" | "list"
+  const [inspectModalTab, setInspectModalTab] = useState("calendar");
 
   const fetchAttendanceSummary = useCallback(async () => {
     setLoading(true);
@@ -174,30 +193,73 @@ export default function ShiftLogsPage({ onBack }) {
     fetchAttendanceSummary();
   }, [fetchAttendanceSummary]);
 
+  const filteredUsers = useMemo(() => {
+    return usersData.filter((u) => {
+      const roleLower = (u.role || "").toLowerCase();
+      const isAdmin = roleLower === "admin" || roleLower === "administrator";
+      const q = searchQuery.toLowerCase();
+      const matchesSearch =
+        u.name.toLowerCase().includes(q) || roleLower.includes(q);
+      return !isAdmin && matchesSearch;
+    });
+  }, [usersData, searchQuery]);
+
   const getUserStatsForPeriod = (user) => {
     const shifts = user.allShifts || [];
 
     const periodShifts = shifts.filter((s) => {
       if (!s.date) return false;
       if (timeFilter === "month") return s.date.startsWith(selectedMonth);
-      if (timeFilter === "year")
-        return s.date.startsWith(selectedMonth.slice(0, 4));
+      if (timeFilter === "year") return s.date.startsWith(selectedYear);
       return true;
     });
 
     const isHolidayShift = (s) => {
       const r = (s.bemerkung || "").toLowerCase();
+      const t = (s.tour || "").toLowerCase();
       return (
-        s.tour === "Urlaub" || r.includes("urlaub") || r.includes("holiday")
+        s.shift_type === "urlaub" ||
+        t === "urlaub" ||
+        t.includes("urlaub") ||
+        r.includes("urlaub") ||
+        r.includes("holiday")
       );
     };
 
     const isSickShift = (s) => {
       const r = (s.bemerkung || "").toLowerCase();
+      const t = (s.tour || "").toLowerCase();
       return (
-        s.tour === "Krankmeldung" || r.includes("krank") || r.includes("sick")
+        s.shift_type === "krank" ||
+        t === "krankmeldung" ||
+        t.includes("krank") ||
+        r.includes("krank") ||
+        r.includes("sick")
       );
     };
+
+    let monthlyHours = 0;
+    let yearlyHours = 0;
+    let totalWorkedDays = 0;
+
+    shifts.forEach((s) => {
+      if (isHolidayShift(s) || isSickShift(s)) return;
+      const hrs = calculateShiftHours(s);
+      const shiftDateStr = (s.date || "").substring(0, 10);
+
+      if (shiftDateStr.startsWith(selectedMonth)) {
+        monthlyHours += hrs;
+        totalWorkedDays += 1;
+      }
+      if (shiftDateStr.startsWith(selectedYear)) {
+        yearlyHours += hrs;
+      }
+    });
+
+    const avgDailyHours =
+      totalWorkedDays > 0
+        ? (monthlyHours / totalWorkedDays).toFixed(2)
+        : "0.00";
 
     const periodHolidaysPending = periodShifts.filter(
       (s) => isHolidayShift(s) && s.approval_status === "pending",
@@ -211,8 +273,7 @@ export default function ShiftLogsPage({ onBack }) {
 
     const yearlyApprovedHolidays = shifts.filter((s) => {
       if (!s.date) return false;
-      const currentYear = new Date().getFullYear().toString();
-      const isThisYear = s.date.startsWith(currentYear);
+      const isThisYear = s.date.startsWith(selectedYear);
       const isApproved = s.approval_status === "approved" || !s.approval_status;
       return isThisYear && isHolidayShift(s) && isApproved;
     }).length;
@@ -242,19 +303,21 @@ export default function ShiftLogsPage({ onBack }) {
       totalAllowance,
       takenYearly: yearlyApprovedHolidays,
       remainingYearly,
+      dailyAvgHours: avgDailyHours,
+      monthlyHours: monthlyHours.toFixed(2),
+      yearlyHours: yearlyHours.toFixed(2),
+      workedDaysCount: totalWorkedDays,
     };
   };
-
-  const filteredUsers = usersData.filter((u) => {
-    const q = searchQuery.toLowerCase();
-    return u.name.toLowerCase().includes(q) || u.role.toLowerCase().includes(q);
-  });
 
   const exportToCSV = () => {
     const headers = [
       "Staff Name",
       "Role",
       "Worked Shifts",
+      "Daily Avg Hours",
+      "Monthly Hours",
+      "Yearly Hours",
       "Holiday Allowance",
       `Taken Holidays (${timeFilter})`,
       "Taken Yearly Holidays",
@@ -268,6 +331,9 @@ export default function ShiftLogsPage({ onBack }) {
         `"${user.name}"`,
         `"${user.role}"`,
         stats.regularShifts,
+        stats.dailyAvgHours,
+        stats.monthlyHours,
+        stats.yearlyHours,
         stats.totalAllowance,
         stats.periodHolidays,
         stats.takenYearly,
@@ -285,7 +351,41 @@ export default function ShiftLogsPage({ onBack }) {
     link.setAttribute("href", encodedUri);
     link.setAttribute(
       "download",
-      `staff_attendance_report_${timeFilter}_${selectedMonth}.csv`,
+      `stabi_staff_attendance_${timeFilter}_${selectedMonth}.csv`,
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const exportSingleUserCSV = (user, stats) => {
+    const headers = ["Date", "Tour", "Start", "End", "Hours", "Status", "Note"];
+    const rows = (stats.periodShifts || []).map((s) => [
+      `"${formatDate(s.date)}"`,
+      `"${s.tour || "Standard"}"`,
+      `"${s.shift_start || "-"}"`,
+      `"${s.shift_end || "-"}"`,
+      `"${calculateShiftHours(s)}"`,
+      `"${s.approval_status || "Approved"}"`,
+      `"${s.bemerkung || ""}"`,
+    ]);
+
+    const csvContent =
+      "data:text/csv;charset=utf-8," +
+      [
+        `"Mitarbeiter Log: ${user.name}"`,
+        `"Monatliche Std: ${stats.monthlyHours} hrs | Jährliche Std: ${stats.yearlyHours} hrs"`,
+        "",
+        headers.join(","),
+        ...rows.map((e) => e.join(",")),
+      ].join("\n");
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute(
+      "download",
+      `stabi_log_${user.name.replace(/\s+/g, "_")}_${selectedMonth}.csv`,
     );
     document.body.appendChild(link);
     link.click();
@@ -316,6 +416,8 @@ export default function ShiftLogsPage({ onBack }) {
           name: user.name,
           role: user.role,
           shifts: stats.regularShifts,
+          monthlyHours: stats.monthlyHours,
+          yearlyHours: stats.yearlyHours,
           takenHolidays: stats.periodHolidays,
           yearlyTaken: stats.takenYearly,
           remainingHolidays: stats.remainingYearly,
@@ -394,6 +496,17 @@ export default function ShiftLogsPage({ onBack }) {
             width: 100%;
             background: white !important;
             color: black !important;
+            padding: 20px;
+          }
+          #printable-report table {
+            color: black !important;
+            border-collapse: collapse;
+            width: 100%;
+          }
+          #printable-report th, #printable-report td {
+            border: 1px solid #ccc !important;
+            padding: 8px !important;
+            color: black !important;
           }
           .no-print {
             display: none !important;
@@ -415,11 +528,11 @@ export default function ShiftLogsPage({ onBack }) {
           </div>
           <div>
             <h2 className="text-xl font-bold text-white">
-              Staff Attendance & Holiday Tracking
+              Staff Attendance & Work Hours Tracking
             </h2>
             <p className="text-slate-400 text-sm">
-              Overview of holiday entitlements, consumed vacation days, and sick
-              leave logs.
+              Overview of employee working hours, vacation days, and sick leave
+              logs (Admins excluded).
             </p>
           </div>
         </div>
@@ -430,7 +543,7 @@ export default function ShiftLogsPage({ onBack }) {
             className="flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer shadow"
           >
             <Download size={14} />
-            <span>CSV</span>
+            <span>CSV Export</span>
           </button>
 
           <button
@@ -438,7 +551,7 @@ export default function ShiftLogsPage({ onBack }) {
             className="flex items-center space-x-1.5 bg-rose-600 hover:bg-rose-500 text-white px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer shadow"
           >
             <FileText size={14} />
-            <span>PDF</span>
+            <span>PDF Druck</span>
           </button>
 
           <button
@@ -450,7 +563,7 @@ export default function ShiftLogsPage({ onBack }) {
             className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer shadow"
           >
             <Mail size={14} />
-            <span>Email Report</span>
+            <span>Bericht Per E-Mail</span>
           </button>
 
           <button
@@ -459,7 +572,7 @@ export default function ShiftLogsPage({ onBack }) {
             className="flex items-center space-x-1.5 bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer"
           >
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            <span>Refresh</span>
+            <span>Aktualisieren</span>
           </button>
         </div>
       </div>
@@ -472,14 +585,14 @@ export default function ShiftLogsPage({ onBack }) {
           />
           <input
             type="text"
-            placeholder="Search staff member..."
+            placeholder="Mitarbeiter suchen..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500"
           />
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <div className="flex bg-slate-900 p-1 rounded-lg border border-slate-700">
             <button
               onClick={() => setTimeFilter("month")}
@@ -489,7 +602,7 @@ export default function ShiftLogsPage({ onBack }) {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              Monthly View
+              Monatsansicht
             </button>
             <button
               onClick={() => setTimeFilter("year")}
@@ -499,9 +612,24 @@ export default function ShiftLogsPage({ onBack }) {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              Yearly View
+              Jahresansicht
             </button>
           </div>
+
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(e.target.value)}
+            className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500"
+          >
+            {Array.from(
+              { length: 6 },
+              (_, i) => new Date().getFullYear() - 2 + i,
+            ).map((yr) => (
+              <option key={yr} value={String(yr)}>
+                {yr}
+              </option>
+            ))}
+          </select>
 
           {timeFilter === "month" && (
             <input
@@ -520,13 +648,10 @@ export default function ShiftLogsPage({ onBack }) {
       >
         <div className="p-4 bg-slate-900 text-white border-b border-slate-700 hidden print:block">
           <h1 className="text-xl font-bold">
-            Staff Attendance & Leave Summary Report
+            STABI Logistics — Mitarbeiter Arbeitszeiten & Urlaubsübersicht
           </h1>
           <p className="text-xs text-slate-400">
-            Period:{" "}
-            {timeFilter === "month"
-              ? selectedMonth
-              : `${new Date().getFullYear()}`}
+            Zeitraum: {timeFilter === "month" ? selectedMonth : selectedYear}
           </p>
         </div>
 
@@ -534,17 +659,15 @@ export default function ShiftLogsPage({ onBack }) {
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="bg-slate-900/80 text-xs text-slate-400 uppercase border-b border-slate-700">
               <tr>
-                <th className="px-5 py-4">Staff Member</th>
-                <th className="px-5 py-4">Role</th>
-                <th className="px-5 py-4">Worked Shifts</th>
+                <th className="px-5 py-4">Mitarbeiter</th>
+                <th className="px-5 py-4">Rolle</th>
                 <th className="px-5 py-4">
-                  Holiday Allowance ({new Date().getFullYear()})
+                  Arbeitsstunden (Tage / Monat / Jahr)
                 </th>
-                <th className="px-5 py-4">Sick Leave (Period)</th>
-                <th className="px-5 py-4 no-print">Actions</th>
-                <th className="px-5 py-4 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  Leave & Allowance Status
-                </th>
+                <th className="px-5 py-4">Genommener Urlaub</th>
+                <th className="px-5 py-4">Kranktage</th>
+                <th className="px-5 py-4 text-left">Urlaubsanspruch Status</th>
+                <th className="px-5 py-4 no-print text-right">Aktionen</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700/60">
@@ -554,7 +677,7 @@ export default function ShiftLogsPage({ onBack }) {
                     colSpan="7"
                     className="px-5 py-8 text-center text-slate-500"
                   >
-                    No staff records found.
+                    Keine Mitarbeiteraufzeichnungen gefunden.
                   </td>
                 </tr>
               ) : (
@@ -573,67 +696,74 @@ export default function ShiftLogsPage({ onBack }) {
                       <td className="px-5 py-4 text-xs font-semibold text-slate-400">
                         {user.role}
                       </td>
-                      <td className="px-5 py-4 font-semibold text-blue-400">
-                        {stats.regularShifts} Shifts
+                      <td className="px-5 py-4">
+                        <div className="flex flex-col text-xs font-semibold">
+                          <span className="text-blue-400">
+                            Monat: <strong>{stats.monthlyHours} Std.</strong> (
+                            {stats.regularShifts} Schichten)
+                          </span>
+                          <span className="text-slate-400 text-[11px]">
+                            Geleistete Arbeitstage: {stats.workedDaysCount} Tage
+                            | Ø pro Tag: {stats.dailyAvgHours}h | Jahr (
+                            {selectedYear}): {stats.yearlyHours}h
+                          </span>
+                        </div>
                       </td>
-
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2">
                           <span className="px-2.5 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-lg text-xs font-bold flex items-center gap-1">
                             <Palmtree size={12} />
-                            {stats.periodHolidays} Used ({timeFilter})
+                            {stats.periodHolidays} Tage ({timeFilter})
                           </span>
                         </div>
                       </td>
-
                       <td className="px-5 py-4">
                         {stats.periodSickDays > 0 ? (
                           <span className="px-2.5 py-1 bg-red-500/10 text-red-400 border border-red-500/20 rounded-lg text-xs font-semibold flex items-center gap-1 w-max">
                             <Stethoscope size={12} /> {stats.periodSickDays}{" "}
-                            Days
+                            Tage
                           </span>
                         ) : (
-                          <span className="text-slate-500 text-xs">0 Days</span>
+                          <span className="text-slate-500 text-xs">0 Tage</span>
                         )}
-                      </td>
-
-                      <td className="px-5 py-4 text-right no-print">
-                        <button
-                          onClick={() => setSelectedUserDetail({ user, stats })}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-600/20 hover:bg-teal-600/30 text-teal-400 border border-teal-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
-                        >
-                          <span>Inspect Logs</span>
-                          <ChevronRight size={14} />
-                        </button>
                       </td>
                       <td className="px-5 py-4">
                         <div className="flex flex-col gap-1.5">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="px-2.5 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-lg text-xs font-bold flex items-center gap-1">
                               <Palmtree size={12} />
-                              {stats.periodHolidays} Approved Days
+                              {stats.periodHolidays} Genehmigte Tage
                             </span>
 
                             {stats.periodHolidaysPending > 0 && (
                               <span className="px-2.5 py-1 bg-yellow-500/20 text-yellow-400 border border-yellow-500/30 rounded-lg text-[10px] font-bold uppercase animate-pulse flex items-center gap-1">
                                 <Clock size={11} />
-                                {stats.periodHolidaysPending} Pending Approval
+                                {stats.periodHolidaysPending} Ausstehend
                               </span>
                             )}
                           </div>
 
                           <span className="text-xs text-slate-400 font-medium">
-                            Yearly Used:{" "}
+                            Jahresurlaub ({selectedYear}):{" "}
                             <strong className="text-white">
                               {stats.takenYearly}
                             </strong>{" "}
-                            / {stats.totalAllowance} (Remaining:{" "}
+                            / {stats.totalAllowance} (Resturlaub:{" "}
                             <strong className="text-emerald-400">
                               {stats.remainingYearly}
                             </strong>
                             )
                           </span>
                         </div>
+                      </td>
+                      <td className="px-5 py-4 text-right no-print">
+                        <button
+                          onClick={() => setSelectedUserDetail({ user, stats })}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-600/20 hover:bg-teal-600/30 text-teal-400 border border-teal-500/30 rounded-lg text-xs font-semibold transition cursor-pointer"
+                        >
+                          <span>Protokoll Prüfen</span>
+                          <ChevronRight size={14} />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -649,8 +779,8 @@ export default function ShiftLogsPage({ onBack }) {
           <div className="bg-slate-800 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4 text-white">
             <div className="flex items-center justify-between border-b border-slate-700 pb-3">
               <h3 className="text-lg font-bold flex items-center gap-2">
-                <Mail size={18} className="text-blue-400" /> Share Report via
-                Email
+                <Mail size={18} className="text-blue-400" /> Bericht teilen (HR
+                / Steuerberater)
               </h3>
               <button
                 onClick={() => setShowEmailModal(false)}
@@ -676,12 +806,12 @@ export default function ShiftLogsPage({ onBack }) {
             <form onSubmit={handleSendEmailReport} className="space-y-4">
               <div>
                 <label className="block text-slate-300 text-xs font-medium mb-1.5">
-                  Recipient Email Address (HR / Payroll)
+                  Empfänger E-Mail-Adresse (HR / Lohnbuchhaltung)
                 </label>
                 <input
                   type="email"
                   required
-                  placeholder="e.g. hr@company.com"
+                  placeholder="z.B. hr@stabi-logistics.de"
                   value={recipientEmail}
                   onChange={(e) => setRecipientEmail(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
@@ -694,7 +824,7 @@ export default function ShiftLogsPage({ onBack }) {
                   onClick={() => setShowEmailModal(false)}
                   className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-lg text-xs font-semibold cursor-pointer"
                 >
-                  Cancel
+                  Abbrechen
                 </button>
                 <button
                   type="submit"
@@ -702,7 +832,7 @@ export default function ShiftLogsPage({ onBack }) {
                   className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                 >
                   <Send size={14} />
-                  <span>{emailSending ? "Sending..." : "Send Report"}</span>
+                  <span>{emailSending ? "Senden..." : "Bericht Senden"}</span>
                 </button>
               </div>
             </form>
@@ -718,19 +848,40 @@ export default function ShiftLogsPage({ onBack }) {
                 <h3 className="text-xl font-bold flex items-center gap-2">
                   {selectedUserDetail.user.name}
                 </h3>
-                <p className="text-slate-400 text-xs">
-                  Role: {selectedUserDetail.user.role} | Holiday Remaining:{" "}
+                <p className="text-slate-400 text-xs mt-0.5">
+                  Rolle: {selectedUserDetail.user.role} | Monatsstunden:{" "}
+                  <strong className="text-blue-400">
+                    {selectedUserDetail.stats.monthlyHours} Std.
+                  </strong>{" "}
+                  | Resturlaub:{" "}
                   <span className="text-emerald-400 font-bold">
-                    {selectedUserDetail.stats.remainingYearly} Days
+                    {selectedUserDetail.stats.remainingYearly} Tage
                   </span>
                 </p>
               </div>
-              <button
-                onClick={() => setSelectedUserDetail(null)}
-                className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl transition cursor-pointer"
-              >
-                <X size={20} />
-              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() =>
+                    exportSingleUserCSV(
+                      selectedUserDetail.user,
+                      selectedUserDetail.stats,
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow"
+                  title="Einzelnen Mitarbeiter-Export herunterladen"
+                >
+                  <Download size={14} />
+                  <span>CSV Export</span>
+                </button>
+
+                <button
+                  onClick={() => setSelectedUserDetail(null)}
+                  className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl transition cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
             <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex items-center justify-start gap-2 text-xs">
@@ -781,17 +932,21 @@ export default function ShiftLogsPage({ onBack }) {
                   selectedUserDetail.stats.periodShifts,
                 ).map((s, idx) => {
                   const remark = (s.bemerkung || "").toLowerCase();
+                  const tourStr = (s.tour || "").toLowerCase();
                   const isHoliday =
-                    s.tour === "Urlaub" ||
                     s.shift_type === "urlaub" ||
+                    tourStr === "urlaub" ||
+                    tourStr.includes("urlaub") ||
                     remark.includes("urlaub") ||
                     remark.includes("holiday");
                   const isSick =
-                    s.tour === "Krankmeldung" ||
                     s.shift_type === "krank" ||
+                    tourStr === "krankmeldung" ||
+                    tourStr.includes("krank") ||
                     remark.includes("krank") ||
                     remark.includes("sick");
                   const isPending = s.approval_status === "pending";
+                  const shiftHours = calculateShiftHours(s);
 
                   return (
                     <div
@@ -834,9 +989,9 @@ export default function ShiftLogsPage({ onBack }) {
 
                         {!isHoliday && !isSick && (
                           <div className="text-xs text-slate-400 flex items-center gap-3 pt-1">
-                            <span className="flex items-center gap-1">
+                            <span className="flex items-center gap-1 font-medium text-blue-300">
                               <Clock size={12} /> {s.shift_start} -{" "}
-                              {s.shift_end}
+                              {s.shift_end} ({shiftHours} Std.)
                             </span>
                             <span className="flex items-center gap-1">
                               <MapPin size={12} /> Tour: {s.tour}
@@ -892,7 +1047,7 @@ export default function ShiftLogsPage({ onBack }) {
                 onClick={() => setSelectedUserDetail(null)}
                 className="px-5 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-sm font-medium transition cursor-pointer"
               >
-                Close
+                Schließen
               </button>
             </div>
           </div>

@@ -29,7 +29,6 @@ const formatDate = (isoString) => {
   });
 };
 
-// LOCAL TIME DATE FORMATTER: Prevents UTC midnight date-shifting
 const getTodayLocalYMD = () => {
   const d = new Date();
   const year = d.getFullYear();
@@ -42,10 +41,7 @@ const toCleanDate = (val) => {
   if (!val) return "";
   const str = String(val);
 
-  // If it's an ISO string or contains 'T', extract the calendar date portion safely
   if (str.includes("T")) {
-    // If it's stored as UTC late-night (e.g. 23:00:00.000Z),
-    // it belongs to the *next* local calendar day in European timezones.
     const dateObj = new Date(str);
     if (!isNaN(dateObj.getTime())) {
       const year = dateObj.getFullYear();
@@ -126,7 +122,6 @@ const expandDateRanges = (shiftsArray = []) => {
   return result;
 };
 
-// FIXED: Local time calculation for weekly reports to prevent duplicate date mismatches
 const getCurrentWorkWeekMonToFri = () => {
   const now = new Date();
   const day = now.getDay();
@@ -157,6 +152,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
   );
   const [shiftType, setShiftType] = useState("regulär");
   const [durationMode, setDurationMode] = useState("single");
+  const [didRefuel, setDidRefuel] = useState(false);
 
   const [leaveStats, setLeaveStats] = useState({
     annualAllowance: 30,
@@ -186,7 +182,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
     useState(null);
   const [weeklyStatusMap, setWeeklyStatusMap] = useState({});
 
-  // FIXED: Default date now uses local time YYYY-MM-DD string
   const defaultFormState = {
     date: getTodayLocalYMD(),
     end_date: getTodayLocalYMD(),
@@ -196,7 +191,9 @@ export default function UnifiedEmployeeDashboard({ user }) {
     kfz: "",
     abfahrt_km: "",
     ankunft_km: "",
+    tanken_km: "",
     liters: "",
+    fuel_cost: "",
     bemerkung: "",
   };
 
@@ -209,7 +206,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const [isInspectionOpen, setIsInspectionOpen] = useState(false);
   const [pendingPayload, setPendingPayload] = useState(null);
 
-  // FETCH DATA & DAMAGES
   const fetchEmployeeData = useCallback(async () => {
     try {
       const token = localStorage.getItem("token");
@@ -236,7 +232,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
       }
 
       const damagesRes = await axios
-        .get("http://localhost:5001/api/vehicle-damages", {
+        .get("http://localhost:5001/api/admin/vehicle-damages", {
           headers: { Authorization: `Bearer ${token}` },
         })
         .catch(() => null);
@@ -253,11 +249,22 @@ export default function UnifiedEmployeeDashboard({ user }) {
     fetchEmployeeData();
   }, [fetchEmployeeData]);
 
+  const handleRoleChange = (newRole) => {
+    setActiveRole(newRole);
+    setSuccessMessage("");
+    setError("");
+    setFormData(defaultFormState);
+    setDidRefuel(false);
+    setIsInspectionOpen(false);
+    setPendingPayload(null);
+  };
+
   const handleShiftTypeChange = (newType) => {
     setShiftType(newType);
     setSuccessMessage("");
     setError("");
     setFormData(defaultFormState);
+    setDidRefuel(false);
   };
 
   const calendarShifts = useMemo(
@@ -561,8 +568,15 @@ export default function UnifiedEmployeeDashboard({ user }) {
         return;
       }
 
+      const isDriver = activeRole === "driver";
+
       setPendingPayload({
         ...formData,
+        abfahrt_km: isDriver ? formData.abfahrt_km : 0,
+        ankunft_km: isDriver ? formData.ankunft_km : 0,
+        tanken_km: isDriver && didRefuel ? formData.tanken_km : 0,
+        liters: isDriver && didRefuel ? formData.liters : 0,
+        fuel_cost: isDriver && didRefuel ? formData.fuel_cost : 0,
         shift_type: shiftType,
         role_played: activeRole,
       });
@@ -615,6 +629,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
       if (res.data.success) {
         setSuccessMessage("Antrag erfolgreich eingereicht!");
         setFormData(defaultFormState);
+        setDidRefuel(false);
         setPendingPayload(null);
         fetchEmployeeData();
       }
@@ -644,10 +659,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => {
-                  setActiveRole("driver");
+                  handleRoleChange("driver");
                   setRolePromptOpen(false);
                 }}
-                className="p-4 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/50 rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer transition"
+                className="p-4 bg-blue-600/25 hover:bg-blue-600/35 border border-blue-500/50 rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer transition"
               >
                 <Truck size={28} className="text-blue-400" />
                 <span className="font-bold text-sm text-blue-200">Fahrer</span>
@@ -655,10 +670,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => {
-                  setActiveRole("codriver");
+                  handleRoleChange("codriver");
                   setRolePromptOpen(false);
                 }}
-                className="p-4 bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/50 rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer transition"
+                className="p-4 bg-teal-600/25 hover:bg-teal-600/35 border border-teal-500/50 rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer transition"
               >
                 <Users size={28} className="text-teal-400" />
                 <span className="font-bold text-sm text-teal-200">
@@ -703,7 +718,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
-      {/* HEADER BAR */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -727,7 +741,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
             </span>
             <button
               type="button"
-              onClick={() => setActiveRole("driver")}
+              onClick={() => handleRoleChange("driver")}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                 activeRole === "driver"
                   ? "bg-blue-600 text-white shadow"
@@ -738,7 +752,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
             </button>
             <button
               type="button"
-              onClick={() => setActiveRole("codriver")}
+              onClick={() => handleRoleChange("codriver")}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                 activeRole === "codriver"
                   ? "bg-teal-600 text-white shadow"
@@ -751,7 +765,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
           <button
             onClick={handlePrepareWeeklySubmission}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 rounded-xl text-xs font-semibold transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 rounded-xl text-xs font-semibold transition cursor-pointer"
           >
             <Send size={15} /> Wochenbericht (Mo-Fr)
           </button>
@@ -771,7 +785,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
           <button
             onClick={() => setShowHistoryModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-blue-300 rounded-xl text-xs font-semibold transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600/25 hover:bg-blue-600/35 border border-blue-500/40 text-blue-300 rounded-xl text-xs font-semibold transition cursor-pointer"
           >
             <FileText size={15} /> Historie
           </button>
@@ -785,7 +799,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       </div>
 
-      {/* EMPLOYEE STATS CARDS */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-4 shadow flex flex-col justify-between">
           <span className="text-xs text-slate-400 font-medium flex items-center gap-1.5">
@@ -840,7 +853,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       </div>
 
-      {/* SHIFT CREATION FORM */}
       <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-6 shadow-xl space-y-6">
         <div className="flex items-center justify-between border-b border-slate-700/80 pb-4">
           <h3 className="text-lg font-bold text-white">
@@ -1005,61 +1017,137 @@ export default function UnifiedEmployeeDashboard({ user }) {
               </div>
 
               {activeRole === "driver" && (
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      Abfahrt KM
-                    </label>
-                    <input
-                      type="number"
-                      name="abfahrt_km"
-                      value={formData.abfahrt_km}
-                      onChange={handleChange}
-                      placeholder="12000"
-                      required
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
-                    />
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        Abfahrt KM
+                      </label>
+                      <input
+                        type="number"
+                        name="abfahrt_km"
+                        value={formData.abfahrt_km}
+                        onChange={handleChange}
+                        placeholder="12000"
+                        required
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        Ankunft KM
+                      </label>
+                      <input
+                        type="number"
+                        name="ankunft_km"
+                        value={formData.ankunft_km}
+                        onChange={handleChange}
+                        placeholder="12450"
+                        required
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        Gefahrene KM
+                      </label>
+                      <input
+                        type="text"
+                        readOnly
+                        value={`${droveKm} km`}
+                        className="w-full bg-slate-950/50 border border-slate-700 rounded-xl p-2.5 text-xs text-blue-400 font-bold outline-none cursor-not-allowed"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      Ankunft KM
-                    </label>
-                    <input
-                      type="number"
-                      name="ankunft_km"
-                      value={formData.ankunft_km}
-                      onChange={handleChange}
-                      placeholder="12450"
-                      required
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
-                    />
+
+                  <div className="bg-slate-900/60 border border-slate-700/80 p-4 rounded-xl space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-slate-200 font-semibold">
+                        Wurde auf dieser Schicht getankt? ⛽
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDidRefuel(true)}
+                          className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                            didRefuel
+                              ? "bg-amber-500 text-slate-950 shadow"
+                              : "bg-slate-800 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          Ja
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDidRefuel(false);
+                            setFormData((prev) => ({
+                              ...prev,
+                              tanken_km: "",
+                              liters: "",
+                              fuel_cost: "",
+                            }));
+                          }}
+                          className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                            !didRefuel
+                              ? "bg-slate-700 text-white shadow"
+                              : "bg-slate-800 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          Nein
+                        </button>
+                      </div>
+                    </div>
+
+                    {didRefuel && (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-800 animate-fade-in">
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">
+                            Tanken KM-Stand
+                          </label>
+                          <input
+                            type="number"
+                            name="tanken_km"
+                            value={formData.tanken_km}
+                            onChange={handleChange}
+                            placeholder="12250"
+                            required={didRefuel}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">
+                            Kraftstoff (Liter)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            name="liters"
+                            value={formData.liters}
+                            onChange={handleChange}
+                            placeholder="45.5"
+                            required={didRefuel}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">
+                            Kosten (€)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            name="fuel_cost"
+                            value={formData.fuel_cost}
+                            onChange={handleChange}
+                            placeholder="82.50"
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      Gefahrene KM
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={`${droveKm} km`}
-                      className="w-full bg-slate-950/50 border border-slate-700 rounded-xl p-2.5 text-xs text-blue-400 font-bold outline-none cursor-not-allowed"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">
-                      Tanken Liter
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      name="liters"
-                      value={formData.liters}
-                      onChange={handleChange}
-                      placeholder="45.5"
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
-                    />
-                  </div>
-                </div>
+                </>
               )}
             </>
           ) : (
@@ -1123,7 +1211,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
       <ShiftCalendarWidget shifts={calendarShifts} />
 
-      {/* WEEKLY MODAL */}
       {showWeeklyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4">
@@ -1238,7 +1325,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
-      {/* NOTIFICATIONS MODAL (ONLY HOLIDAYS & SICK LEAVES) */}
       {showNotificationModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 flex flex-col">
@@ -1301,7 +1387,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
-      {/* DETAILED HISTORY MODAL */}
       {showHistoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">

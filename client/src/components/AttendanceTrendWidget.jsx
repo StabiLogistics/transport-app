@@ -28,14 +28,14 @@ const MONTH_NAMES = [
   "Dezember",
 ];
 
-const FUEL_PRICE_PER_LITER = 1.75; // Average estimated fuel cost in € per liter
+const FUEL_PRICE_PER_LITER = 1.75;
 
 export default function AttendanceTrendWidget() {
   const [loading, setLoading] = useState(false);
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(currentYear);
-  const [selectedMonth, setSelectedMonth] = useState("all"); // 'all' or 0-11
-  const [activeView, setActiveView] = useState("attendance"); // 'attendance' | 'kilometers' | 'fuel' | 'cost'
+  const [selectedMonth, setSelectedMonth] = useState("all");
+  const [activeView, setActiveView] = useState("attendance");
 
   const [monthlyStats, setMonthlyStats] = useState([]);
   const [yearlyTotals, setYearlyTotals] = useState({
@@ -47,7 +47,6 @@ export default function AttendanceTrendWidget() {
     cost: 0,
   });
 
-  // Generate dynamic year list (current year down to 4 years prior)
   const availableYears = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
   const fetchYearlyTrends = useCallback(async () => {
@@ -64,7 +63,6 @@ export default function AttendanceTrendWidget() {
       if (res.data.success) {
         const users = res.data.users || [];
 
-        // Initialize 12 months array
         const statsMap = Array.from({ length: 12 }, (_, i) => ({
           monthIndex: i,
           monthName: MONTH_NAMES[i],
@@ -92,12 +90,15 @@ export default function AttendanceTrendWidget() {
               const mIdx = parseInt(m, 10) - 1;
               if (mIdx >= 0 && mIdx < 12) {
                 const remark = (s.bemerkung || "").toLowerCase();
+                const tourStr = (s.tour || "").toLowerCase();
                 const isHoliday =
-                  s.tour === "Urlaub" ||
+                  s.shift_type === "urlaub" ||
+                  tourStr.includes("urlaub") ||
                   remark.includes("urlaub") ||
                   remark.includes("holiday");
                 const isSick =
-                  s.tour === "Krankmeldung" ||
+                  s.shift_type === "krank" ||
+                  tourStr.includes("krank") ||
                   remark.includes("krank") ||
                   remark.includes("sick");
 
@@ -156,7 +157,6 @@ export default function AttendanceTrendWidget() {
     fetchYearlyTrends();
   }, [fetchYearlyTrends]);
 
-  // Determine active totals based on whether a single month or whole year is selected
   const displayTotals =
     selectedMonth === "all"
       ? yearlyTotals
@@ -169,7 +169,6 @@ export default function AttendanceTrendWidget() {
           cost: 0,
         };
 
-  // Calculate dynamic max value for chart normalization
   const getMaxVal = () => {
     if (monthlyStats.length === 0) return 10;
     if (activeView === "attendance") {
@@ -190,7 +189,6 @@ export default function AttendanceTrendWidget() {
 
   return (
     <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-6">
-      {/* Widget Header & Selectors (Year & Month) */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-700 pb-4">
         <div className="flex items-center space-x-3">
           <div className="p-2.5 bg-teal-500/10 text-teal-400 border border-teal-500/20 rounded-xl">
@@ -209,7 +207,6 @@ export default function AttendanceTrendWidget() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Month Selector */}
           <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-300">
             <Clock size={14} className="text-teal-400" />
             <select
@@ -234,7 +231,6 @@ export default function AttendanceTrendWidget() {
             </select>
           </div>
 
-          {/* Year Selector */}
           <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-300">
             <Calendar size={14} className="text-teal-400" />
             <select
@@ -252,9 +248,7 @@ export default function AttendanceTrendWidget() {
         </div>
       </div>
 
-      {/* Interactive KPI Clickable Cards (Updates based on Month or Year filter) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Shifts KPI */}
         <div
           onClick={() => setActiveView("attendance")}
           className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
@@ -278,7 +272,6 @@ export default function AttendanceTrendWidget() {
           </div>
         </div>
 
-        {/* Kilometers KPI */}
         <div
           onClick={() => setActiveView("kilometers")}
           className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
@@ -300,7 +293,6 @@ export default function AttendanceTrendWidget() {
           </div>
         </div>
 
-        {/* Fuel Used KPI */}
         <div
           onClick={() => setActiveView("fuel")}
           className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
@@ -320,7 +312,6 @@ export default function AttendanceTrendWidget() {
           </div>
         </div>
 
-        {/* Estimated Cost KPI */}
         <div
           onClick={() => setActiveView("cost")}
           className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
@@ -341,7 +332,6 @@ export default function AttendanceTrendWidget() {
         </div>
       </div>
 
-      {/* Interactive Visual Bar Chart */}
       <div className="bg-slate-900/90 border border-slate-700 rounded-xl p-5">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-2">
@@ -393,7 +383,6 @@ export default function AttendanceTrendWidget() {
                 }`}
                 title={`Click to filter by ${m.monthName}`}
               >
-                {/* Tooltip on Hover */}
                 <div className="absolute -top-14 bg-slate-800 text-white text-[10px] rounded-lg px-2.5 py-1.5 opacity-0 group-hover:opacity-100 transition pointer-events-none shadow-xl border border-slate-700 z-10 whitespace-nowrap">
                   <strong>
                     {m.monthName} {selectedYear}
@@ -412,7 +401,6 @@ export default function AttendanceTrendWidget() {
                 <div className="w-full flex items-end justify-center gap-0.5 h-full">
                   {activeView === "attendance" && (
                     <>
-                      {/* Shift Bar */}
                       <div
                         style={{
                           height: `${Math.max(
@@ -422,7 +410,6 @@ export default function AttendanceTrendWidget() {
                         }}
                         className="w-1.5 sm:w-2 bg-blue-500/80 hover:bg-blue-400 rounded-t transition"
                       ></div>
-                      {/* Holiday Bar */}
                       <div
                         style={{
                           height: `${Math.max(
@@ -432,7 +419,6 @@ export default function AttendanceTrendWidget() {
                         }}
                         className="w-1.5 sm:w-2 bg-amber-500 hover:bg-amber-400 rounded-t transition"
                       ></div>
-                      {/* Sick Bar */}
                       <div
                         style={{
                           height: `${Math.max(

@@ -50,14 +50,17 @@ const notifyAdminOnLeave = async (userName, leaveType, dateRange) => {
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
 
+    const leaveLabel =
+      leaveType === "urlaub" ? "Urlaub (Holiday)" : "Krankmeldung (Sick Leave)";
+
     await transporter.sendMail({
       from: `"Fleet Portal" <${process.env.SMTP_USER}>`,
       to: adminEmails.join(", "),
-      subject: `New Leave Request: ${userName} (${leaveType.toUpperCase()})`,
+      subject: `New Leave Request: ${userName} (${leaveLabel})`,
       html: `
         <h3>New Leave Submission Pending Approval</h3>
         <p><strong>Employee:</strong> ${userName}</p>
-        <p><strong>Type:</strong> ${leaveType === "urlaub" ? "Urlaub (Holiday)" : "Krankmeldung (Sick Leave)"}</p>
+        <p><strong>Type:</strong> ${leaveLabel}</p>
         <p><strong>Date / Period:</strong> ${dateRange}</p>
         <p>Please log in to the Fleet Management Command Center to review and approve/reject this request.</p>
       `,
@@ -170,6 +173,7 @@ router.post("/shifts", verifyToken, async (req, res) => {
       ankunft_km,
       tanken_km,
       liters,
+      fuel_cost,
       bemerkung,
       inspection_data = {},
     } = req.body;
@@ -206,56 +210,26 @@ router.post("/shifts", verifyToken, async (req, res) => {
       datesList.push(date);
     }
 
-    const existingCheck = await pool.query(
-      `SELECT date::text as date_str FROM shifts 
-       WHERE employee_id = $1 
-       AND date::text = ANY($2::text[]) 
-       AND LOWER(COALESCE(approval_status, 'approved')) != 'rejected'`,
-      [userId, datesList],
-    );
-
-    if (existingCheck.rows.length > 0) {
-      const existingDates = existingCheck.rows
-        .map((r) => r.date_str)
-        .join(", ");
-      return res.status(400).json({
-        success: false,
-        error: `You already have an existing shift or leave request on: ${existingDates}.`,
-      });
-    }
-
+    // Handle Leave Submissions
     if (isLeave) {
+      const targetTable = shift_type === "urlaub" ? "vacations" : "sick_leaves";
+      const actualEndDate = end_date || date;
+
       for (const d of datesList) {
         await pool.query(
-          `INSERT INTO shifts 
-            (employee_id, date, shift_start, shift_end, tour, kfz, abfahrt_km, ankunft_km, tanken_km, liters, bemerkung, shift_type, approval_status, total_hours, role_played, tires_ok, lights_ok, fluids_ok, cleanliness_ok, has_damage, damage_notes, damage_photo_url)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
+          `INSERT INTO ${targetTable} (employee_id, date, start_date, end_date, approval_status, bemerkung)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
           [
             userId,
             d,
-            "00:00",
-            "00:00",
-            shift_type === "urlaub" ? "Urlaub" : "Krankmeldung",
-            "N/A",
-            0,
-            0,
-            0,
-            0,
-            bemerkung || (shift_type === "urlaub" ? "Urlaub" : "Krankmeldung"),
-            shift_type,
+            d,
+            actualEndDate,
             approval_status,
-            0,
-            role_played,
-            inspection_data.tires_ok ?? true,
-            inspection_data.lights_ok ?? true,
-            inspection_data.fluids_ok ?? true,
-            inspection_data.cleanliness_ok ?? true,
-            inspection_data.has_damage ?? false,
-            inspection_data.damage_notes || null,
-            inspection_data.damage_photo_url || null,
+            bemerkung || (shift_type === "urlaub" ? "Urlaub" : "Krankmeldung"),
           ],
         );
       }
+
       notifyAdminOnLeave(
         req.user.name || "Employee",
         shift_type,
@@ -263,44 +237,77 @@ router.post("/shifts", verifyToken, async (req, res) => {
       );
       return res.json({
         success: true,
-        message: "Leave submitted successfully!",
+        message: `${shift_type === "urlaub" ? "Vacation" : "Sick leave"} request submitted successfully!`,
       });
     }
 
+    // Handle Regular Working Shift
     const d = datesList[0];
     const startKm = parseInt(abfahrt_km, 10) || 0;
     const endKm = parseInt(ankunft_km, 10) || 0;
+    const droveKm = endKm >= startKm ? endKm - startKm : 0;
 
-    const result = await pool.query(
+    // 1. Insert Core Shift Record
+    const shiftResult = await pool.query(
       `INSERT INTO shifts 
-        (employee_id, date, shift_start, shift_end, tour, kfz, abfahrt_km, ankunft_km, tanken_km, liters, bemerkung, shift_type, approval_status, total_hours, role_played, tires_ok, lights_ok, fluids_ok, cleanliness_ok, has_damage, damage_notes, damage_photo_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+        (employee_id, date, shift_start, shift_end, total_hours, tour, kfz, shift_type, approval_status, abfahrt_km, ankunft_km, drove_km, bemerkung, role_played)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *;`,
       [
         userId,
         d,
         shift_start,
         shift_end,
+        totalHours,
         tour,
         kfz,
-        startKm,
-        endKm,
-        parseInt(tanken_km, 10) || 0,
-        parseFloat(liters) || 0,
-        bemerkung || null,
         "regulär",
         "approved",
-        totalHours,
+        startKm,
+        endKm,
+        droveKm,
+        bemerkung || null,
         role_played,
-        inspection_data.tires_ok ?? true,
-        inspection_data.lights_ok ?? true,
-        inspection_data.fluids_ok ?? true,
-        inspection_data.cleanliness_ok ?? true,
-        inspection_data.has_damage ?? false,
-        inspection_data.damage_notes || null,
-        inspection_data.damage_photo_url || null,
       ],
     );
+
+    const newShiftId = shiftResult.rows[0].id;
+
+    // 2. Insert Normalized Vehicle Inspection Record (if provided)
+    if (inspection_data) {
+      await pool.query(
+        `INSERT INTO vehicle_inspections 
+          (shift_id, employee_id, kfz, date, tires_ok, lights_ok, fluids_ok, cleanliness_ok, has_damage, damage_notes, damage_photo_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          newShiftId,
+          userId,
+          kfz,
+          d,
+          inspection_data.tires_ok ?? true,
+          inspection_data.lights_ok ?? true,
+          inspection_data.fluids_ok ?? true,
+          inspection_data.cleanliness_ok ?? true,
+          inspection_data.has_damage ?? false,
+          inspection_data.damage_notes || null,
+          inspection_data.damage_photo_url || null,
+        ],
+      );
+    }
+
+    // 3. Insert Normalized Fuel Log Record (if fuel data exists)
+    const litersVal = parseFloat(liters) || 0;
+    const tankenKmVal = parseInt(tanken_km, 10) || 0;
+    const costVal = parseFloat(fuel_cost) || 0;
+
+    if (litersVal > 0 || tankenKmVal > 0 || costVal > 0) {
+      await pool.query(
+        `INSERT INTO fuel_logs 
+          (shift_id, employee_id, kfz, date, tanken_km, liters, cost)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [newShiftId, userId, kfz, d, tankenKmVal, litersVal, costVal],
+      );
+    }
 
     if (inspection_data.has_damage) {
       notifyAdminOnDamage(
@@ -314,7 +321,7 @@ router.post("/shifts", verifyToken, async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Shift recorded successfully!",
-      shift: result.rows[0],
+      shift: shiftResult.rows[0],
     });
   } catch (err) {
     console.error("Shift insert error detail:", err.message);

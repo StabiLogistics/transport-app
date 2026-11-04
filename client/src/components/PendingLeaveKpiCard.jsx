@@ -46,6 +46,7 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
           ids: req.ids || [req.id],
           role: req.role,
           status: status,
+          table: req.shift_type === "krank" ? "sick_leaves" : "vacations",
         },
         { headers: { Authorization: `Bearer ${token}` } },
       );
@@ -136,7 +137,7 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
               ) : (
                 pendingRequests.map((req) => (
                   <div
-                    key={`${req.role}-${req.id}`}
+                    key={`${req.shift_type}-${req.id}`}
                     className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
                   >
                     <div className="space-y-1">

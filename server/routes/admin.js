@@ -4,22 +4,24 @@ const bcrypt = require("bcrypt");
 const pool = require("../db");
 const { verifyToken, verifyAdmin } = require("../middleware/auth");
 
-// Get KPIs & Shift Lists from unified 'shifts' table and 'users'
+// Get KPIs & Shift Lists (inkl. inspection_data falls vorhanden)
 router.get("/kpis", verifyToken, verifyAdmin, async (req, res) => {
   try {
     const summaryQuery = `
       SELECT 
         COUNT(*) AS total_shifts,
         COALESCE(SUM(drove_km), 0) AS total_company_km,
-        COALESCE(SUM(liters), 0) AS total_fuel_liters
+        (SELECT COALESCE(SUM(liters), 0) FROM fuel_logs) AS total_fuel_liters
       FROM shifts;
     `;
     const summaryResult = await pool.query(summaryQuery);
 
     const shiftsQuery = `
-      SELECT s.*, s.date::text AS date, u.name AS employee_name 
+      SELECT s.*, s.date::text AS date, u.name AS employee_name, fl.liters, fl.cost AS fuel_cost,
+             s.inspection_data
       FROM shifts s 
       JOIN users u ON s.employee_id = u.id 
+      LEFT JOIN fuel_logs fl ON fl.shift_id = s.id
       ORDER BY s.date DESC, s.id DESC;
     `;
     const shiftsResult = await pool.query(shiftsQuery);
@@ -40,7 +42,7 @@ router.get("/kpis", verifyToken, verifyAdmin, async (req, res) => {
   }
 });
 
-// Create User (System Role: 'admin' or 'employee')
+// Create User
 router.post("/users", verifyToken, verifyAdmin, async (req, res) => {
   const { name, email, password, role = "employee" } = req.body;
   try {
@@ -94,7 +96,7 @@ router.put(
   },
 );
 
-// Edit Shift (Unified)
+// Edit Shift
 router.put("/shifts/:id", verifyToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const {
@@ -107,40 +109,70 @@ router.put("/shifts/:id", verifyToken, verifyAdmin, async (req, res) => {
     ankunft_km,
     tanken_km,
     liters,
+    fuel_cost,
     bemerkung,
     role_played,
   } = req.body;
 
   try {
+    const startKm = parseInt(abfahrt_km, 10) || 0;
+    const endKm = parseInt(ankunft_km, 10) || 0;
+    const droveKm = endKm >= startKm ? endKm - startKm : 0;
+
     await pool.query(
       `UPDATE shifts 
-       SET date = $1, 
-           tour = $2, 
-           kfz = $3, 
-           shift_start = $4, 
-           shift_end = $5, 
-           abfahrt_km = $6, 
-           ankunft_km = $7, 
-           tanken_km = $8, 
-           liters = $9, 
-           bemerkung = $10,
-           role_played = COALESCE($11, role_played)
-       WHERE id = $12`,
+       SET date = $1, tour = $2, kfz = $3, shift_start = $4, shift_end = $5, 
+           abfahrt_km = $6, ankunft_km = $7, drove_km = $8, bemerkung = $9,
+           role_played = COALESCE($10, role_played)
+       WHERE id = $11`,
       [
         date,
         tour,
         kfz,
         shift_start,
         shift_end,
-        abfahrt_km || 0,
-        ankunft_km || 0,
-        tanken_km || 0,
-        liters || 0,
+        startKm,
+        endKm,
+        droveKm,
         bemerkung,
         role_played,
         id,
       ],
     );
+
+    const checkFuel = await pool.query(
+      `SELECT id FROM fuel_logs WHERE shift_id = $1`,
+      [id],
+    );
+    if (checkFuel.rows.length > 0) {
+      await pool.query(
+        `UPDATE fuel_logs SET tanken_km = $1, liters = $2, cost = $3, kfz = $4, date = $5 WHERE shift_id = $6`,
+        [tanken_km || 0, liters || 0, fuel_cost || 0, kfz, date, id],
+      );
+    } else if (
+      (liters && liters > 0) ||
+      (tanken_km && tanken_km > 0) ||
+      (fuel_cost && fuel_cost > 0)
+    ) {
+      const shiftRes = await pool.query(
+        `SELECT employee_id FROM shifts WHERE id = $1`,
+        [id],
+      );
+      if (shiftRes.rows.length > 0) {
+        await pool.query(
+          `INSERT INTO fuel_logs (shift_id, employee_id, kfz, date, tanken_km, liters, cost) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            id,
+            shiftRes.rows[0].employee_id,
+            kfz,
+            date,
+            tanken_km || 0,
+            liters || 0,
+            fuel_cost || 0,
+          ],
+        );
+      }
+    }
 
     res.json({ success: true, message: "Shift log updated successfully." });
   } catch (err) {
@@ -197,28 +229,34 @@ router.get(
         usersRes.rows.map(async (u) => {
           const shiftsRes = await pool.query(
             `SELECT id, date::text as date, shift_start, shift_end, tour, kfz, 
-                  COALESCE(abfahrt_km, 0) as abfahrt_km, 
-                  COALESCE(ankunft_km, 0) as ankunft_km, 
-                  COALESCE(drove_km, 0) as drove_km, 
-                  COALESCE(tanken_km, 0) as tanken_km, 
-                  COALESCE(liters, 0) as liters, 
-                  bemerkung, shift_type, approval_status, role_played 
-           FROM shifts WHERE employee_id = $1 ORDER BY date DESC`,
+                  COALESCE(abfahrt_km, 0) as abfahrt_km, COALESCE(ankunft_km, 0) as ankunft_km, 
+                  COALESCE(drove_km, 0) as drove_km, bemerkung, shift_type, approval_status, role_played, inspection_data 
+           FROM shifts WHERE employee_id = $1`,
             [u.id],
           );
-          const allShifts = shiftsRes.rows;
 
-          const takenYearlyHolidays = allShifts.filter((s) => {
-            if (!s.date) return false;
-            const dateStr = String(s.date);
-            const remark = (s.bemerkung || "").toLowerCase();
-            const isHoliday =
-              s.shift_type === "urlaub" ||
-              s.tour === "Urlaub" ||
-              remark.includes("urlaub");
-            const isApproved =
-              s.approval_status === "approved" || !s.approval_status;
-            return dateStr.startsWith(currentYear) && isHoliday && isApproved;
+          const vacationsRes = await pool.query(
+            `SELECT id, date::text as date, COALESCE(approval_status, status, 'approved') AS approval_status, bemerkung, 'urlaub' AS shift_type FROM vacations WHERE employee_id = $1`,
+            [u.id],
+          );
+
+          const sickRes = await pool.query(
+            `SELECT id, date::text as date, COALESCE(approval_status, status, 'approved') AS approval_status, bemerkung, 'krank' AS shift_type FROM sick_leaves WHERE employee_id = $1`,
+            [u.id],
+          );
+
+          const allShifts = [
+            ...shiftsRes.rows,
+            ...vacationsRes.rows,
+            ...sickRes.rows,
+          ].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+          const takenYearlyHolidays = vacationsRes.rows.filter((v) => {
+            if (!v.date) return false;
+            return (
+              v.date.startsWith(currentYear) &&
+              (v.approval_status === "approved" || !v.approval_status)
+            );
           }).length;
 
           const annualAllowance = parseInt(u.annualAllowance, 10) || 30;
@@ -251,14 +289,22 @@ router.get(
 // Pending Leaves
 router.get("/pending-leaves", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const leavesRes = await pool.query(
-      `SELECT s.id, s.date, s.shift_type, s.bemerkung, s.approval_status, u.name AS "userName", s.role_played AS role
-       FROM shifts s
-       JOIN users u ON s.employee_id = u.id
-       WHERE s.approval_status = 'pending' AND s.shift_type IN ('urlaub', 'krank')
-       ORDER BY s.date ASC`,
+    const vacationsPending = await pool.query(
+      `SELECT v.id, v.date, 'urlaub' AS shift_type, v.bemerkung, COALESCE(v.approval_status, v.status, 'pending') AS approval_status, u.name AS "userName", 'driver' AS role, 'vacations' AS source_table
+       FROM vacations v JOIN users u ON v.employee_id = u.id WHERE COALESCE(v.approval_status, v.status) = 'pending'`,
     );
-    res.json({ success: true, pendingRequests: leavesRes.rows });
+
+    const sickPending = await pool.query(
+      `SELECT s.id, s.date, 'krank' AS shift_type, s.bemerkung, COALESCE(s.approval_status, s.status, 'pending') AS approval_status, u.name AS "userName", 'driver' AS role, 'sick_leaves' AS source_table
+       FROM sick_leaves s JOIN users u ON s.employee_id = u.id WHERE COALESCE(s.approval_status, s.status) = 'pending'`,
+    );
+
+    const pendingRequests = [
+      ...vacationsPending.rows,
+      ...sickPending.rows,
+    ].sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    res.json({ success: true, pendingRequests });
   } catch (err) {
     console.error("Error fetching pending leaves:", err);
     res
@@ -269,18 +315,24 @@ router.get("/pending-leaves", verifyToken, verifyAdmin, async (req, res) => {
 
 // Approve/Reject Leave
 router.patch("/approve-leave", verifyToken, verifyAdmin, async (req, res) => {
-  const { shiftId, ids, status } = req.body;
-  if (!shiftId || !["approved", "rejected"].includes(status)) {
+  const { shiftId, ids, status, table = "vacations" } = req.body;
+  if (
+    (!shiftId && (!ids || ids.length === 0)) ||
+    !["approved", "rejected"].includes(status)
+  ) {
     return res
       .status(400)
       .json({ success: false, error: "Invalid parameter payload." });
   }
   try {
     const targetIds = Array.isArray(ids) && ids.length > 0 ? ids : [shiftId];
+    const targetTable = table === "sick_leaves" ? "sick_leaves" : "vacations";
+
     await pool.query(
-      `UPDATE shifts SET approval_status = $1 WHERE id = ANY($2::int[])`,
+      `UPDATE ${targetTable} SET approval_status = $1 WHERE id = ANY($2::int[])`,
       [status, targetIds],
     );
+
     return res.json({
       success: true,
       message: `Leave status updated to ${status}.`,
@@ -296,14 +348,40 @@ router.patch("/approve-leave", verifyToken, verifyAdmin, async (req, res) => {
 
 router.get("/vehicle-damages", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT s.id, s.kfz, s.date::text as date, s.damage_notes, s.damage_photo_url, s.created_at, s.role_played, u.name as driver_name
+    const inspectionTableCheck = await pool.query(
+      `SELECT EXISTS (
+         SELECT FROM information_schema.tables 
+         WHERE table_name = 'vehicle_inspections'
+       );`,
+    );
+
+    let vehicleInspections = [];
+    if (inspectionTableCheck.rows[0].exists) {
+      // Alle relevanten Checklisten-Spalten und Schäden auslesen
+      const result = await pool.query(
+        `SELECT vi.id, vi.kfz, vi.date::text as date, vi.damage_notes, vi.damage_photo_url, 
+                vi.created_at, vi.has_damage, vi.cleanliness_ok, vi.lights_ok, vi.fluids_ok, vi.tires_ok,
+                u.name as driver_name
+         FROM vehicle_inspections vi
+         LEFT JOIN users u ON vi.employee_id = u.id
+         ORDER BY vi.created_at DESC`,
+      );
+      vehicleInspections = result.rows;
+    }
+
+    const shiftInspections = await pool.query(
+      `SELECT s.id, s.kfz, s.date::text as date, s.inspection_data, u.name as driver_name, s.created_at
        FROM shifts s
        LEFT JOIN users u ON s.employee_id = u.id
-       WHERE s.has_damage = true
-       ORDER BY s.created_at DESC`,
+       WHERE s.inspection_data IS NOT NULL`,
     );
-    res.json({ success: true, damages: result.rows });
+
+    res.json({
+      success: true,
+      damages: vehicleInspections.filter((d) => d.has_damage === true),
+      vehicleInspections: vehicleInspections, // Wichtig: Rohdaten für die Mängelprüfung
+      shiftInspections: shiftInspections.rows,
+    });
   } catch (err) {
     console.error("Error fetching vehicle damages:", err);
     res
