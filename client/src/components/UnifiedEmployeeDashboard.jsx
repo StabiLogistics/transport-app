@@ -6,14 +6,14 @@ import {
   KeyRound,
   FileText,
   X,
-  Info,
   Bell,
   Send,
   CalendarCheck,
   Briefcase,
   Clock,
-  MapPin,
+  Fuel,
   AlertTriangle,
+  CheckCheck,
 } from "lucide-react";
 import ChangePasswordModal from "./ChangePasswordModal";
 import ShiftCalendarWidget from "./ShiftCalendarWidget";
@@ -122,6 +122,25 @@ const expandDateRanges = (shiftsArray = []) => {
   return result;
 };
 
+const getDatesBetween = (startYMD, endYMD) => {
+  const dates = [];
+  if (!startYMD) return dates;
+  const end = endYMD && endYMD >= startYMD ? endYMD : startYMD;
+  let current = startYMD;
+  let guard = 0;
+  while (current <= end && guard < 365) {
+    dates.push(current);
+    const [y, m, d] = current.split("-").map(Number);
+    const next = new Date(y, m - 1, d + 1);
+    current = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(
+      2,
+      "0",
+    )}-${String(next.getDate()).padStart(2, "0")}`;
+    guard++;
+  }
+  return dates;
+};
+
 const getCurrentWorkWeekMonToFri = () => {
   const now = new Date();
   const day = now.getDay();
@@ -163,6 +182,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
   });
 
   const [rawShifts, setRawShifts] = useState([]);
+  const [adminNotifications, setAdminNotifications] = useState([]);
   const [reportedDamages, setReportedDamages] = useState([]);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("all");
@@ -176,6 +196,13 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const [showBanner, setShowBanner] = useState(true);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+
+  const [duplicateConfirmModal, setDuplicateConfirmModal] = useState({
+    open: false,
+    duplicates: [],
+    pendingAction: null,
+    payload: null,
+  });
 
   const [showWeeklyModal, setShowWeeklyModal] = useState(false);
   const [weeklyAlreadySentQuestion, setWeeklyAlreadySentQuestion] =
@@ -209,9 +236,27 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const fetchEmployeeData = useCallback(async () => {
     try {
       const token = localStorage.getItem("token");
-      const res = await axios.get("http://localhost:5001/api/leave-stats", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const [res, notifRes, damagesRes] = await Promise.all([
+        axios.get("http://localhost:5001/api/leave-stats", {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        axios
+          .get("http://localhost:5001/api/notifications", {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          .catch(() => null),
+        axios
+          .get("http://localhost:5001/api/admin/vehicle-damages", {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          .catch(() => null),
+      ]);
+
+      const fetchedNotifs = Array.isArray(notifRes?.data?.notifications)
+        ? notifRes.data.notifications
+        : [];
+      setAdminNotifications(fetchedNotifs);
+
       if (res?.data) {
         setLeaveStats(res.data);
         const fetchedShifts = Array.isArray(res.data.shifts)
@@ -219,29 +264,17 @@ export default function UnifiedEmployeeDashboard({ user }) {
           : [];
         setRawShifts(fetchedShifts);
 
-        const leaveUpdates = fetchedShifts.filter((s) => {
-          const isLeave =
-            s.shift_type === "urlaub" ||
-            s.shift_type === "krank" ||
-            (s.tour || "").toLowerCase().includes("urlaub") ||
-            (s.tour || "").toLowerCase().includes("krank");
-          const status = (s.approval_status || "").toLowerCase();
-          return isLeave && (status === "approved" || status === "rejected");
-        });
-        setUnreadNotificationsCount(leaveUpdates.length);
+        const unreadServerNotifs = fetchedNotifs.filter(
+          (n) => !n.is_read,
+        ).length;
+        setUnreadNotificationsCount(unreadServerNotifs);
       }
-
-      const damagesRes = await axios
-        .get("http://localhost:5001/api/admin/vehicle-damages", {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        .catch(() => null);
 
       if (damagesRes?.data?.damages) {
         setReportedDamages(damagesRes.data.damages);
       }
     } catch (err) {
-      console.error("Error loading employee leave stats:", err);
+      console.error("Error loading employee data:", err);
     }
   }, []);
 
@@ -310,9 +343,24 @@ export default function UnifiedEmployeeDashboard({ user }) {
     };
   }, [rawShifts, leaveStats]);
 
-  const handleOpenNotifications = () => {
+  const handleOpenNotifications = async () => {
     setShowNotificationModal(true);
-    setUnreadNotificationsCount(0);
+    if (unreadNotificationsCount > 0) {
+      setUnreadNotificationsCount(0);
+      try {
+        const token = localStorage.getItem("token");
+        await axios.patch(
+          "http://localhost:5001/api/notifications/read",
+          {},
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        setAdminNotifications((prev) =>
+          prev.map((n) => ({ ...n, is_read: true })),
+        );
+      } catch (err) {
+        console.error("Failed to mark notifications as read:", err);
+      }
+    }
   };
 
   const groupContiguousShifts = (shiftsList) => {
@@ -422,7 +470,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
     return groupContiguousShifts(filtered);
   }, [rawShifts, historyFilter, selectedMonth]);
 
-  const groupedNotifications = useMemo(() => {
+  const groupedLeaveUpdates = useMemo(() => {
     const leaveUpdates = rawShifts.filter((s) => {
       const isLeave =
         s.shift_type === "urlaub" ||
@@ -547,9 +595,24 @@ export default function UnifiedEmployeeDashboard({ user }) {
     return tourStr.split(/[\s\-/,]+/).filter(Boolean).length;
   };
 
-  const abfahrt = parseInt(formData.abfahrt_km) || 0;
-  const ankunft = parseInt(formData.ankunft_km) || 0;
+  const abfahrt = parseInt(formData.abfahrt_km, 10) || 0;
+  const ankunft = parseInt(formData.ankunft_km, 10) || 0;
   const droveKm = ankunft > abfahrt ? ankunft - abfahrt : 0;
+
+  const parsedLiters = parseFloat(formData.liters) || 0;
+  const parsedFuelCost = parseFloat(formData.fuel_cost) || 0;
+  const calculatedPricePerLiter =
+    parsedLiters > 0 && parsedFuelCost > 0
+      ? Number((parsedFuelCost / parsedLiters).toFixed(3))
+      : 0;
+
+  const findExistingEntriesOnDates = (targetDates) => {
+    const dateSet = new Set(targetDates);
+    return calendarShifts.filter((s) => {
+      if (s.approval_status === "rejected") return false;
+      return dateSet.has(toCleanDate(s.date));
+    });
+  };
 
   const handlePreSubmit = (e) => {
     e.preventDefault();
@@ -568,19 +631,52 @@ export default function UnifiedEmployeeDashboard({ user }) {
         return;
       }
 
-      const isDriver = activeRole === "driver";
+      if (didRefuel) {
+        const tankenKmVal = parseInt(formData.tanken_km, 10) || 0;
+        const litersVal = parseFloat(formData.liters) || 0;
+        const costVal = parseFloat(formData.fuel_cost) || 0;
 
-      setPendingPayload({
+        if (tankenKmVal <= 0) {
+          setError(
+            "Bitte den Tanken km-Stand angeben (Pflichtfeld beim Tanken).",
+          );
+          return;
+        }
+        if (litersVal <= 0) {
+          setError("Bitte die getankten Liter angeben.");
+          return;
+        }
+        if (costVal <= 0) {
+          setError("Bitte die Gesamtkosten (€) angeben.");
+          return;
+        }
+      }
+
+      const isDriver = activeRole === "driver";
+      const payload = {
         ...formData,
         abfahrt_km: isDriver ? formData.abfahrt_km : 0,
         ankunft_km: isDriver ? formData.ankunft_km : 0,
-        tanken_km: isDriver && didRefuel ? formData.tanken_km : 0,
-        liters: isDriver && didRefuel ? formData.liters : 0,
-        fuel_cost: isDriver && didRefuel ? formData.fuel_cost : 0,
+        tanken_km: didRefuel ? parseInt(formData.tanken_km, 10) : 0,
+        liters: didRefuel ? parseFloat(formData.liters) : 0,
+        fuel_cost: didRefuel ? parseFloat(formData.fuel_cost) : 0,
+        price_per_liter: didRefuel ? calculatedPricePerLiter : 0,
         shift_type: shiftType,
         role_played: activeRole,
-      });
+      };
 
+      const existingEntries = findExistingEntriesOnDates([formData.date]);
+      if (existingEntries.length > 0) {
+        setDuplicateConfirmModal({
+          open: true,
+          duplicates: existingEntries,
+          pendingAction: "inspection",
+          payload,
+        });
+        return;
+      }
+
+      setPendingPayload(payload);
       setIsInspectionOpen(true);
     } else {
       const startDate = formData.date;
@@ -601,6 +697,36 @@ export default function UnifiedEmployeeDashboard({ user }) {
         shift_type: shiftType,
         role_played: activeRole,
       };
+
+      const targetDates = getDatesBetween(startDate, endDate);
+      const existingEntries = findExistingEntriesOnDates(targetDates);
+      if (existingEntries.length > 0) {
+        setDuplicateConfirmModal({
+          open: true,
+          duplicates: existingEntries,
+          pendingAction: "directSubmit",
+          payload,
+        });
+        return;
+      }
+
+      submitShift(payload);
+    }
+  };
+
+  const handleConfirmDuplicateProceed = () => {
+    const { pendingAction, payload } = duplicateConfirmModal;
+    setDuplicateConfirmModal({
+      open: false,
+      duplicates: [],
+      pendingAction: null,
+      payload: null,
+    });
+
+    if (pendingAction === "inspection") {
+      setPendingPayload(payload);
+      setIsInspectionOpen(true);
+    } else if (pendingAction === "directSubmit") {
       submitShift(payload);
     }
   };
@@ -685,28 +811,113 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
+      {/* Duplicate Date Confirmation Modal */}
+      {duplicateConfirmModal.open && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-800 border border-amber-500/50 w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-extrabold text-white">
+                  Eintrag für dieses Datum bereits vorhanden!
+                </h3>
+                <p className="text-xs text-slate-300 mt-1">
+                  Du hast für dieses Datum bereits eine Schicht, einen Urlaub
+                  oder eine Krankmeldung eingetragen. Bist du sicher, dass du
+                  trotzdem einen weiteren Eintrag speichern möchtest?
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-2 max-h-48 overflow-y-auto">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
+                Bereits erfasste Einträge (
+                {duplicateConfirmModal.duplicates.length}):
+              </span>
+              {duplicateConfirmModal.duplicates.map((item, idx) => {
+                const isHoliday = item.shift_type === "urlaub";
+                const isSick = item.shift_type === "krank";
+                return (
+                  <div
+                    key={item.id || idx}
+                    className="flex items-center justify-between text-xs bg-slate-800/90 border border-slate-700/70 px-3 py-2 rounded-lg"
+                  >
+                    <div>
+                      <span className="font-bold text-white">
+                        {formatDate(item.date)}
+                      </span>
+                      <span className="text-slate-400 ml-2">
+                        {isHoliday
+                          ? "Urlaub"
+                          : isSick
+                            ? "Krankmeldung"
+                            : `${item.tour || "Schicht"} (${
+                                item.role_played || "driver"
+                              })`}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-amber-300">
+                      {!isHoliday && !isSick && item.shift_start
+                        ? `${item.shift_start} - ${item.shift_end}`
+                        : item.approval_status || "Erfasst"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700">
+              <button
+                type="button"
+                onClick={() =>
+                  setDuplicateConfirmModal({
+                    open: false,
+                    duplicates: [],
+                    pendingAction: null,
+                    payload: null,
+                  })
+                }
+                className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-semibold transition cursor-pointer"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDuplicateProceed}
+                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-extrabold transition cursor-pointer shadow"
+              >
+                Ja, ich bin sicher (Trotzdem speichern)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top Banner for Admin Shift Changes / Leave Updates */}
       {showBanner && unreadNotificationsCount > 0 && (
-        <div className="bg-gradient-to-r from-blue-900/40 via-slate-800 to-teal-900/40 border border-slate-700 rounded-2xl p-4 flex items-center justify-between text-xs shadow-lg">
+        <div className="bg-gradient-to-r from-amber-900/40 via-slate-800 to-blue-900/40 border border-amber-500/40 rounded-2xl p-4 flex items-center justify-between text-xs shadow-lg">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-500/20 text-blue-400 rounded-xl">
-              <Info size={18} />
+            <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl">
+              <Bell size={18} />
             </div>
             <div>
               <span className="font-bold text-white block">
-                Urlaubs- / Krankmeldung Update!
+                Neue Admin-Änderung / Meldung ({unreadNotificationsCount})
               </span>
               <span className="text-slate-300">
-                Du hast neue Rückmeldungen zu deinen Urlaubs- oder
-                Krankmeldungsanträgen.
+                {adminNotifications.find((n) => !n.is_read)?.message ||
+                  "Ein Administrator hat deine Schichtzeiten, Daten oder Urlaubs-/Krankmeldungsdaten aktualisiert."}
               </span>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={handleOpenNotifications}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition cursor-pointer"
+              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg transition cursor-pointer"
             >
-              Ansehen
+              Details ansehen
             </button>
             <button
               onClick={() => setShowBanner(false)}
@@ -777,7 +988,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
             <Bell size={15} className="text-amber-400" />
             <span>Meldungen</span>
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center shadow">
+              <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center shadow animate-pulse">
                 {unreadNotificationsCount}
               </span>
             )}
@@ -1017,138 +1228,159 @@ export default function UnifiedEmployeeDashboard({ user }) {
               </div>
 
               {activeRole === "driver" && (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Abfahrt KM
+                    </label>
+                    <input
+                      type="number"
+                      name="abfahrt_km"
+                      value={formData.abfahrt_km}
+                      onChange={handleChange}
+                      placeholder="12000"
+                      required
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Ankunft KM
+                    </label>
+                    <input
+                      type="number"
+                      name="ankunft_km"
+                      value={formData.ankunft_km}
+                      onChange={handleChange}
+                      placeholder="12450"
+                      required
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Gefahrene KM
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${droveKm} km`}
+                      className="w-full bg-slate-950/50 border border-slate-700 rounded-xl p-2.5 text-xs text-blue-400 font-bold outline-none cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Refueling Section for BOTH Driver & Co-Driver */}
+              <div className="bg-slate-900/60 border border-slate-700/80 p-4 rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-slate-200 font-semibold flex items-center gap-1.5">
+                    <Fuel size={15} className="text-amber-400" />
+                    Wurde auf dieser Schicht getankt? (
+                    {activeRole === "driver" ? "Fahrer" : "Beifahrer"})
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDidRefuel(true)}
+                      className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        didRefuel
+                          ? "bg-amber-500 text-slate-950 shadow"
+                          : "bg-slate-800 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Ja
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDidRefuel(false);
+                        setFormData((prev) => ({
+                          ...prev,
+                          tanken_km: "",
+                          liters: "",
+                          fuel_cost: "",
+                        }));
+                      }}
+                      className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        !didRefuel
+                          ? "bg-slate-700 text-white shadow"
+                          : "bg-slate-800 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Nein
+                    </button>
+                  </div>
+                </div>
+
+                {didRefuel && (
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
                     <div>
                       <label className="block text-xs text-slate-400 mb-1">
-                        Abfahrt KM
+                        Tanken KM-Stand <span className="text-red-400">*</span>
                       </label>
                       <input
                         type="number"
-                        name="abfahrt_km"
-                        value={formData.abfahrt_km}
+                        min="1"
+                        name="tanken_km"
+                        value={formData.tanken_km}
                         onChange={handleChange}
-                        placeholder="12000"
-                        required
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
+                        placeholder="12250"
+                        required={didRefuel}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-amber-500"
                       />
                     </div>
                     <div>
                       <label className="block text-xs text-slate-400 mb-1">
-                        Ankunft KM
+                        Kraftstoff (Liter){" "}
+                        <span className="text-red-400">*</span>
                       </label>
                       <input
                         type="number"
-                        name="ankunft_km"
-                        value={formData.ankunft_km}
+                        step="0.01"
+                        min="0.01"
+                        name="liters"
+                        value={formData.liters}
                         onChange={handleChange}
-                        placeholder="12450"
-                        required
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none"
+                        placeholder="45.50"
+                        required={didRefuel}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-amber-500"
                       />
                     </div>
                     <div>
                       <label className="block text-xs text-slate-400 mb-1">
-                        Gefahrene KM
+                        Gesamtkosten (€) <span className="text-red-400">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        name="fuel_cost"
+                        value={formData.fuel_cost}
+                        onChange={handleChange}
+                        placeholder="82.50"
+                        required={didRefuel}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        Preis / Liter (Auto)
                       </label>
                       <input
                         type="text"
                         readOnly
-                        value={`${droveKm} km`}
-                        className="w-full bg-slate-950/50 border border-slate-700 rounded-xl p-2.5 text-xs text-blue-400 font-bold outline-none cursor-not-allowed"
+                        value={
+                          calculatedPricePerLiter > 0
+                            ? `€ ${calculatedPricePerLiter.toFixed(3)} / L`
+                            : "—"
+                        }
+                        className="w-full bg-slate-950/60 border border-slate-700 rounded-xl p-2.5 text-xs text-emerald-400 font-bold outline-none cursor-not-allowed"
                       />
                     </div>
                   </div>
-
-                  <div className="bg-slate-900/60 border border-slate-700/80 p-4 rounded-xl space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-200 font-semibold">
-                        Wurde auf dieser Schicht getankt? ⛽
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setDidRefuel(true)}
-                          className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            didRefuel
-                              ? "bg-amber-500 text-slate-950 shadow"
-                              : "bg-slate-800 text-slate-400 hover:text-white"
-                          }`}
-                        >
-                          Ja
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDidRefuel(false);
-                            setFormData((prev) => ({
-                              ...prev,
-                              tanken_km: "",
-                              liters: "",
-                              fuel_cost: "",
-                            }));
-                          }}
-                          className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            !didRefuel
-                              ? "bg-slate-700 text-white shadow"
-                              : "bg-slate-800 text-slate-400 hover:text-white"
-                          }`}
-                        >
-                          Nein
-                        </button>
-                      </div>
-                    </div>
-
-                    {didRefuel && (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-800 animate-fade-in">
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">
-                            Tanken KM-Stand
-                          </label>
-                          <input
-                            type="number"
-                            name="tanken_km"
-                            value={formData.tanken_km}
-                            onChange={handleChange}
-                            placeholder="12250"
-                            required={didRefuel}
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-amber-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">
-                            Kraftstoff (Liter)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            name="liters"
-                            value={formData.liters}
-                            onChange={handleChange}
-                            placeholder="45.5"
-                            required={didRefuel}
-                            className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-white outline-none focus:border-amber-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">
-                            Kosten (€)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            name="fuel_cost"
-                            value={formData.fuel_cost}
-                            onChange={handleChange}
-                            placeholder="82.50"
-                            className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-white outline-none focus:border-amber-500"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
+                )}
+              </div>
             </>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1211,6 +1443,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
       <ShiftCalendarWidget shifts={calendarShifts} />
 
+      {/* Weekly Report Modal */}
       {showWeeklyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4">
@@ -1325,14 +1558,15 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
       )}
 
+      {/* Notifications Modal */}
       {showNotificationModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 flex flex-col">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Bell className="text-amber-400" size={20} />
                 <h3 className="text-base font-bold text-white">
-                  Meldungen & Urlaubs-Status
+                  Admin-Änderungen & Meldungen
                 </h3>
               </div>
               <button
@@ -1343,50 +1577,88 @@ export default function UnifiedEmployeeDashboard({ user }) {
               </button>
             </div>
 
-            <div className="overflow-y-auto flex-1 space-y-3 max-h-80 pr-1">
-              {groupedNotifications.length === 0 ? (
+            <div className="overflow-y-auto flex-1 space-y-3 max-h-96 pr-1">
+              {adminNotifications.length === 0 &&
+              groupedLeaveUpdates.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 text-xs">
-                  Keine Urlaubs- oder Krankmeldungsmeldungen vorhanden.
+                  Keine neuen Meldungen oder Änderungen vorhanden.
                 </div>
               ) : (
-                groupedNotifications.map((item, idx) => {
-                  const isApproved =
-                    (item.approval_status || "").toLowerCase() === "approved";
-                  return (
+                <>
+                  {adminNotifications.map((notif, idx) => (
                     <div
-                      key={item.id || idx}
-                      className="bg-slate-800 border border-slate-700 p-3.5 rounded-xl space-y-2 text-xs"
+                      key={notif.id || idx}
+                      className="bg-slate-800 border border-blue-500/30 p-3.5 rounded-xl space-y-1.5 text-xs"
                     >
                       <div className="flex items-center justify-between">
-                        <div>
-                          <span className="font-bold text-white block">
-                            {item.displayDate} — {item.tour || item.shift_type}
-                          </span>
-                          <span className="text-slate-400 text-[11px]">
-                            {item.bemerkung || "Urlaub/Krankmeldung Antrag"}
-                          </span>
-                        </div>
-                        <div>
-                          {isApproved ? (
-                            <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-400 rounded font-bold text-[10px]">
-                              Genehmigt
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-1 bg-red-500/20 text-red-400 rounded font-bold text-[10px]">
-                              Abgelehnt
-                            </span>
-                          )}
-                        </div>
+                        <span className="font-bold text-blue-300 flex items-center gap-1.5">
+                          <CheckCheck size={14} className="text-blue-400" />
+                          {notif.title || "Admin-Aktualisierung"}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {notif.created_at
+                            ? new Date(notif.created_at).toLocaleString(
+                                "de-DE",
+                                {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                },
+                              )
+                            : ""}
+                        </span>
                       </div>
+                      <p className="text-slate-200 leading-relaxed">
+                        {notif.message}
+                      </p>
                     </div>
-                  );
-                })
+                  ))}
+
+                  {adminNotifications.length === 0 &&
+                    groupedLeaveUpdates.map((item, idx) => {
+                      const isApproved =
+                        (item.approval_status || "").toLowerCase() ===
+                        "approved";
+                      return (
+                        <div
+                          key={item.id || idx}
+                          className="bg-slate-800 border border-slate-700 p-3.5 rounded-xl space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <span className="font-bold text-white block">
+                                {item.displayDate} —{" "}
+                                {item.tour || item.shift_type}
+                              </span>
+                              <span className="text-slate-400 text-[11px]">
+                                {item.bemerkung || "Urlaub/Krankmeldung Antrag"}
+                              </span>
+                            </div>
+                            <div>
+                              {isApproved ? (
+                                <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-400 rounded font-bold text-[10px]">
+                                  Genehmigt
+                                </span>
+                              ) : (
+                                <span className="px-2.5 py-1 bg-red-500/20 text-red-400 rounded font-bold text-[10px]">
+                                  Abgelehnt
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </>
               )}
             </div>
           </div>
         </div>
       )}
 
+      {/* History Modal */}
       {showHistoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
@@ -1541,7 +1813,17 @@ export default function UnifiedEmployeeDashboard({ user }) {
                               Tanken
                             </span>
                             <span className="font-medium text-white">
-                              {shift.liters ? `${shift.liters} L` : "Nein"}
+                              {Number(shift.liters) > 0
+                                ? `${shift.liters} L${
+                                    Number(shift.fuel_cost) > 0
+                                      ? ` (€ ${Number(shift.fuel_cost).toFixed(2)})`
+                                      : ""
+                                  }${
+                                    Number(shift.tanken_km) > 0
+                                      ? ` @ ${shift.tanken_km} km`
+                                      : ""
+                                  }`
+                                : "Nein"}
                             </span>
                           </div>
                         </div>

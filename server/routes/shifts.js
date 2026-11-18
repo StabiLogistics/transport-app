@@ -6,6 +6,23 @@ const nodemailer = require("nodemailer");
 const multer = require("multer");
 const path = require("path");
 
+const ensureFuelPricePerLiterColumn = async () => {
+  try {
+    await pool.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT FROM information_schema.tables WHERE table_name = 'fuel_logs'
+        ) THEN
+          ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS price_per_liter NUMERIC(10, 3) DEFAULT 0;
+        END IF;
+      END $$;
+    `);
+  } catch (err) {
+    console.warn("Could not ensure price_per_liter column:", err.message);
+  }
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, "uploads/damages/");
@@ -159,6 +176,8 @@ router.post(
 
 router.post("/shifts", verifyToken, async (req, res) => {
   try {
+    await ensureFuelPricePerLiterColumn();
+
     const userId = req.user.id;
     const {
       shift_type = "regulär",
@@ -241,6 +260,18 @@ router.post("/shifts", verifyToken, async (req, res) => {
       });
     }
 
+    // Validate mandatory tanken_km when refueled
+    const litersVal = parseFloat(liters) || 0;
+    const tankenKmVal = parseInt(tanken_km, 10) || 0;
+    const costVal = parseFloat(fuel_cost) || 0;
+
+    if ((litersVal > 0 || costVal > 0) && tankenKmVal <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Tanken km-Stand ist ein Pflichtfeld, wenn getankt wurde.",
+      });
+    }
+
     // Handle Regular Working Shift
     const d = datesList[0];
     const startKm = parseInt(abfahrt_km, 10) || 0;
@@ -296,16 +327,26 @@ router.post("/shifts", verifyToken, async (req, res) => {
     }
 
     // 3. Insert Normalized Fuel Log Record (if fuel data exists)
-    const litersVal = parseFloat(liters) || 0;
-    const tankenKmVal = parseInt(tanken_km, 10) || 0;
-    const costVal = parseFloat(fuel_cost) || 0;
+    const pricePerLiter =
+      litersVal > 0 && costVal > 0
+        ? Number((costVal / litersVal).toFixed(3))
+        : 0;
 
     if (litersVal > 0 || tankenKmVal > 0 || costVal > 0) {
       await pool.query(
         `INSERT INTO fuel_logs 
-          (shift_id, employee_id, kfz, date, tanken_km, liters, cost)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [newShiftId, userId, kfz, d, tankenKmVal, litersVal, costVal],
+          (shift_id, employee_id, kfz, date, tanken_km, liters, cost, price_per_liter)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          newShiftId,
+          userId,
+          kfz,
+          d,
+          tankenKmVal,
+          litersVal,
+          costVal,
+          pricePerLiter,
+        ],
       );
     }
 
