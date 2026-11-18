@@ -188,14 +188,14 @@ export default function AttendanceTrendWidget() {
   const maxVal = getMaxVal();
 
   return (
-    <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-6">
+    <div className="bg-slate-800 border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-700 pb-4">
         <div className="flex items-center space-x-3">
-          <div className="p-2.5 bg-teal-500/10 text-teal-400 border border-teal-500/20 rounded-xl">
+          <div className="w-12 h-12 flex items-center justify-center bg-teal-500/10 text-teal-400 border border-teal-500/20 rounded-full shadow-inner">
             <BarChart3 size={24} />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-white">
+            <h3 className="text-lg font-bold text-white tracking-wide">
               Fleet Operations & Attendance Analytics
             </h3>
             <p className="text-slate-400 text-xs">
@@ -207,7 +207,7 @@ export default function AttendanceTrendWidget() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-300">
+          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300 shadow-sm">
             <Clock size={14} className="text-teal-400" />
             <select
               value={selectedMonth}
@@ -231,7 +231,7 @@ export default function AttendanceTrendWidget() {
             </select>
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-300">
+          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300 shadow-sm">
             <Calendar size={14} className="text-teal-400" />
             <select
               value={selectedYear}
@@ -251,14 +251,14 @@ export default function AttendanceTrendWidget() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div
           onClick={() => setActiveView("attendance")}
-          className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
+          className={`bg-slate-900/90 border rounded-2xl p-4 flex items-center gap-4 cursor-pointer transition shadow-lg ${
             activeView === "attendance"
-              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900"
+              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900 shadow-teal-500/10"
               : "border-slate-700/80 hover:border-slate-600"
           }`}
         >
-          <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-lg">
-            <Users size={20} />
+          <div className="w-12 h-12 flex items-center justify-center bg-blue-500/10 text-blue-400 rounded-full border border-blue-500/20 shadow-inner">
+            <Users size={22} />
           </div>
           <div>
             <p className="text-xs text-slate-400 font-medium">
@@ -274,14 +274,14 @@ export default function AttendanceTrendWidget() {
 
         <div
           onClick={() => setActiveView("kilometers")}
-          className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
+          className={`bg-slate-900/90 border rounded-2xl p-4 flex items-center gap-4 cursor-pointer transition shadow-lg ${
             activeView === "kilometers"
-              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900"
+              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900 shadow-teal-500/10"
               : "border-slate-700/80 hover:border-slate-600"
           }`}
         >
-          <div className="p-2.5 bg-teal-500/10 text-teal-400 rounded-lg">
-            <Gauge size={20} />
+          <div className="w-12 h-12 flex items-center justify-center bg-teal-500/10 text-teal-400 rounded-full border border-teal-500/20 shadow-inner">
+            <Gauge size={22} />
           </div>
           <div>
             <p className="text-xs text-slate-400 font-medium">
@@ -295,14 +295,14 @@ export default function AttendanceTrendWidget() {
 
         <div
           onClick={() => setActiveView("fuel")}
-          className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
+          className={`bg-slate-900/90 border rounded-2xl p-4 flex items-center gap-4 cursor-pointer transition shadow-lg ${
             activeView === "fuel"
-              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900"
+              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900 shadow-teal-500/10"
               : "border-slate-700/80 hover:border-slate-600"
           }`}
         >
-          <div className="p-2.5 bg-amber-500/10 text-amber-400 rounded-lg">
-            <Fuel size={20} />
+          <div className="w-12 h-12 flex items-center justify-center bg-amber-500/10 text-amber-400 rounded-full border border-amber-500/20 shadow-inner">
+            <Fuel size={22} />
           </div>
           <div>
             <p className="text-xs text-slate-400 font-medium">Fuel Consumed</p>
@@ -314,14 +314,14 @@ export default function AttendanceTrendWidget() {
 
         <div
           onClick={() => setActiveView("cost")}
-          className={`bg-slate-900/80 border rounded-xl p-4 flex items-center gap-3 cursor-pointer transition ${
+          className={`bg-slate-900/90 border rounded-2xl p-4 flex items-center gap-4 cursor-pointer transition shadow-lg ${
             activeView === "cost"
-              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900"
+              ? "border-teal-500 ring-2 ring-teal-500/30 bg-slate-900 shadow-teal-500/10"
               : "border-slate-700/80 hover:border-slate-600"
           }`}
         >
-          <div className="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-lg">
-            <Euro size={20} />
+          <div className="w-12 h-12 flex items-center justify-center bg-emerald-500/10 text-emerald-400 rounded-full border border-emerald-500/20 shadow-inner">
+            <Euro size={22} />
           </div>
           <div>
             <p className="text-xs text-slate-400 font-medium">Est. Fuel Cost</p>
@@ -332,7 +332,7 @@ export default function AttendanceTrendWidget() {
         </div>
       </div>
 
-      <div className="bg-slate-900/90 border border-slate-700 rounded-xl p-5">
+      <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-5 shadow-inner">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-2">
             <TrendingUp size={16} className="text-teal-400" />
@@ -348,20 +348,20 @@ export default function AttendanceTrendWidget() {
           {activeView === "attendance" ? (
             <div className="flex items-center gap-4 text-xs text-slate-400">
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 bg-blue-500 rounded-sm"></span>{" "}
+                <span className="w-2.5 h-2.5 bg-blue-500 rounded-full"></span>{" "}
                 Shifts
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 bg-amber-500 rounded-sm"></span>{" "}
+                <span className="w-2.5 h-2.5 bg-amber-500 rounded-full"></span>{" "}
                 Urlaub
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 bg-red-500 rounded-sm"></span>{" "}
+                <span className="w-2.5 h-2.5 bg-red-500 rounded-full"></span>{" "}
                 Krank
               </span>
             </div>
           ) : (
-            <div className="text-xs text-teal-400 font-medium bg-teal-500/10 px-2.5 py-1 rounded border border-teal-500/20">
+            <div className="text-xs text-teal-400 font-medium bg-teal-500/10 px-3 py-1 rounded-full border border-teal-500/20 shadow-sm">
               Click KPI cards above to switch metric views
             </div>
           )}
@@ -376,14 +376,14 @@ export default function AttendanceTrendWidget() {
               <div
                 key={m.monthName}
                 onClick={() => setSelectedMonth(idx)}
-                className={`flex-1 flex flex-col items-center h-full justify-end group relative cursor-pointer transition p-1 rounded ${
+                className={`flex-1 flex flex-col items-center h-full justify-end group relative cursor-pointer transition p-1 rounded-xl ${
                   isSelectedMonth
                     ? "bg-teal-500/10 border border-teal-500/30"
                     : "hover:bg-slate-800/40"
                 }`}
                 title={`Click to filter by ${m.monthName}`}
               >
-                <div className="absolute -top-14 bg-slate-800 text-white text-[10px] rounded-lg px-2.5 py-1.5 opacity-0 group-hover:opacity-100 transition pointer-events-none shadow-xl border border-slate-700 z-10 whitespace-nowrap">
+                <div className="absolute -top-14 bg-slate-800 text-white text-[10px] rounded-xl px-3 py-1.5 opacity-0 group-hover:opacity-100 transition pointer-events-none shadow-2xl border border-slate-700 z-10 whitespace-nowrap">
                   <strong>
                     {m.monthName} {selectedYear}
                   </strong>{" "}
@@ -439,7 +439,7 @@ export default function AttendanceTrendWidget() {
                           m.kilometers > 0 ? 6 : 0,
                         )}%`,
                       }}
-                      className="w-full sm:w-3.5 bg-teal-500 hover:bg-teal-400 rounded-t transition shadow-sm"
+                      className="w-full sm:w-3.5 bg-teal-500 hover:bg-teal-400 rounded-t-full transition shadow-sm"
                     ></div>
                   )}
 
@@ -451,7 +451,7 @@ export default function AttendanceTrendWidget() {
                           m.liters > 0 ? 6 : 0,
                         )}%`,
                       }}
-                      className="w-full sm:w-3.5 bg-amber-500 hover:bg-amber-400 rounded-t transition shadow-sm"
+                      className="w-full sm:w-3.5 bg-amber-500 hover:bg-amber-400 rounded-t-full transition shadow-sm"
                     ></div>
                   )}
 
@@ -463,7 +463,7 @@ export default function AttendanceTrendWidget() {
                           m.cost > 0 ? 6 : 0,
                         )}%`,
                       }}
-                      className="w-full sm:w-3.5 bg-emerald-500 hover:bg-emerald-400 rounded-t transition shadow-sm"
+                      className="w-full sm:w-3.5 bg-emerald-500 hover:bg-emerald-400 rounded-t-full transition shadow-sm"
                     ></div>
                   )}
                 </div>

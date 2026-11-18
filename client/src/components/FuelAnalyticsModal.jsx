@@ -1,14 +1,39 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { X, Fuel, Truck, Users, Calendar } from "lucide-react";
 
-const DEFAULT_FUEL_PRICE_PER_LITER = 1.75;
-
-export default function FuelAnalyticsModal({ driverShifts, onClose }) {
+export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
   const [activeTab, setActiveTab] = useState("vehicles");
   const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
 
-  const fuelShifts = driverShifts.filter((s) => parseFloat(s.liters || 0) > 0);
+  const fuelShifts = useMemo(
+    () => driverShifts.filter((s) => parseFloat(s.liters || 0) > 0),
+    [driverShifts],
+  );
+
+  // Derive real average €/L from all driver/co-driver entries where both liters & cost were recorded
+  const derivedAvgPricePerLiter = useMemo(() => {
+    let totalLitersWithCost = 0;
+    let totalCostRecorded = 0;
+
+    fuelShifts.forEach((s) => {
+      const l = parseFloat(s.liters || 0);
+      const c = parseFloat(s.fuel_cost || 0);
+      const ppl = parseFloat(s.price_per_liter || 0);
+
+      if (l > 0 && c > 0) {
+        totalLitersWithCost += l;
+        totalCostRecorded += c;
+      } else if (l > 0 && ppl > 0) {
+        totalLitersWithCost += l;
+        totalCostRecorded += l * ppl;
+      }
+    });
+
+    return totalLitersWithCost > 0
+      ? totalCostRecorded / totalLitersWithCost
+      : 0;
+  }, [fuelShifts]);
 
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(
@@ -23,7 +48,7 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
   const availableMonths = Array.from(
     new Set(
       fuelShifts
-        .map((s) => (s.date ? s.date.slice(0, 7) : null))
+        .map((s) => (s.date ? String(s.date).slice(0, 7) : null))
         .filter(Boolean),
     ),
   )
@@ -32,14 +57,14 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
 
   const filteredShifts = fuelShifts.filter((s) => {
     if (selectedMonth === "all") return true;
-    return s.date && s.date.startsWith(selectedMonth);
+    return s.date && String(s.date).startsWith(selectedMonth);
   });
 
   const thisMonthShifts = fuelShifts.filter(
-    (s) => s.date && s.date.startsWith(currentMonthKey),
+    (s) => s.date && String(s.date).startsWith(currentMonthKey),
   );
   const lastMonthShifts = fuelShifts.filter(
-    (s) => s.date && s.date.startsWith(lastMonthKey),
+    (s) => s.date && String(s.date).startsWith(lastMonthKey),
   );
 
   const aggregateData = (shiftsList) => {
@@ -52,9 +77,15 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
             s.users?.name ||
             `Employee ID: ${s.employee_id}`;
       const liters = parseFloat(s.liters || 0);
-      const cost = s.fuel_cost
-        ? parseFloat(s.fuel_cost)
-        : liters * DEFAULT_FUEL_PRICE_PER_LITER;
+      const recordedCost = parseFloat(s.fuel_cost || 0);
+      const storedUnitPrice = parseFloat(s.price_per_liter || 0);
+
+      const cost =
+        recordedCost > 0
+          ? recordedCost
+          : storedUnitPrice > 0
+            ? liters * storedUnitPrice
+            : liters * derivedAvgPricePerLiter;
 
       if (!acc[key]) acc[key] = { name: key, liters: 0, cost: 0, count: 0 };
       acc[key].liters += liters;
@@ -87,11 +118,14 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
             </div>
             <div>
               <h3 className="text-xl font-bold text-white">
-                Fuel Consumption Analytics & Comparison
+                Fuel Consumption & Cost Analytics
               </h3>
               <p className="text-slate-400 text-xs">
-                Compare monthly fuel efficiency and expenditure per vehicle or
-                employee.
+                Basierend auf Fahrer- & Beifahrer-Tankbelegen (Ø{" "}
+                {derivedAvgPricePerLiter > 0
+                  ? `€ ${derivedAvgPricePerLiter.toFixed(3)} / Liter`
+                  : "Keine Preisdaten"}
+                )
               </p>
             </div>
           </div>
@@ -193,12 +227,15 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
                         totalLastMonth > 0
                           ? (item.liters / totalLastMonth) * 100
                           : 0;
+                      const avgRate =
+                        item.liters > 0 ? item.cost / item.liters : 0;
                       return (
                         <div key={item.name} className="space-y-1">
                           <div className="flex justify-between text-xs text-slate-300">
                             <span>{item.name}</span>
                             <span className="font-semibold text-amber-400">
-                              {item.liters.toFixed(1)} L ({pct.toFixed(0)}%)
+                              {item.liters.toFixed(1)} L • €
+                              {item.cost.toFixed(2)} (€{avgRate.toFixed(2)}/L)
                             </span>
                           </div>
                           <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
@@ -236,12 +273,15 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
                         totalThisMonth > 0
                           ? (item.liters / totalThisMonth) * 100
                           : 0;
+                      const avgRate =
+                        item.liters > 0 ? item.cost / item.liters : 0;
                       return (
                         <div key={item.name} className="space-y-1">
                           <div className="flex justify-between text-xs text-slate-300">
                             <span>{item.name}</span>
                             <span className="font-semibold text-amber-400">
-                              {item.liters.toFixed(1)} L ({pct.toFixed(0)}%)
+                              {item.liters.toFixed(1)} L • €
+                              {item.cost.toFixed(2)} (€{avgRate.toFixed(2)}/L)
                             </span>
                           </div>
                           <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
@@ -264,39 +304,51 @@ export default function FuelAnalyticsModal({ driverShifts, onClose }) {
                   No records found for selected period.
                 </p>
               ) : (
-                Object.values(filteredStats).map((item) => (
-                  <div
-                    key={item.name}
-                    className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col justify-between"
-                  >
-                    <div className="flex justify-between items-start mb-2">
-                      <h4 className="text-sm font-bold text-white">
-                        {item.name}
-                      </h4>
-                      <span className="text-xs text-amber-400 font-medium">
-                        {item.count} logs
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 bg-slate-800 p-2.5 rounded-lg text-center">
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase block">
-                          Liters
-                        </span>
-                        <span className="text-sm font-bold text-amber-400">
-                          {item.liters.toFixed(1)} L
+                Object.values(filteredStats).map((item) => {
+                  const avgUnitCost =
+                    item.liters > 0 ? item.cost / item.liters : 0;
+                  return (
+                    <div
+                      key={item.name}
+                      className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col justify-between"
+                    >
+                      <div className="flex justify-between items-start mb-2">
+                        <h4 className="text-sm font-bold text-white">
+                          {item.name}
+                        </h4>
+                        <span className="text-xs text-amber-400 font-medium">
+                          {item.count} logs
                         </span>
                       </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase block">
-                          Est. Cost
-                        </span>
-                        <span className="text-sm font-bold text-emerald-400">
-                          €{item.cost.toFixed(2)}
-                        </span>
+                      <div className="grid grid-cols-3 gap-2 bg-slate-800 p-2.5 rounded-lg text-center">
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Liters
+                          </span>
+                          <span className="text-sm font-bold text-amber-400">
+                            {item.liters.toFixed(1)} L
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Total Cost
+                          </span>
+                          <span className="text-sm font-bold text-emerald-400">
+                            €{item.cost.toFixed(2)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Avg €/Liter
+                          </span>
+                          <span className="text-sm font-bold text-blue-300">
+                            €{avgUnitCost.toFixed(3)}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

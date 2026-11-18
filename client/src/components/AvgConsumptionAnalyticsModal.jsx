@@ -2,16 +2,18 @@ import React, { useState } from "react";
 import { X, TrendingUp, Truck, Users, Calendar } from "lucide-react";
 
 export default function AvgConsumptionAnalyticsModal({
-  driverShifts,
+  driverShifts = [],
   onClose,
 }) {
   const [activeTab, setActiveTab] = useState("vehicles");
   const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
 
+  // Include shifts that have driven km OR refueling entries (from driver or co-driver)
   const validShifts = driverShifts.filter((s) => {
     const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
-    return drove > 0;
+    const liters = parseFloat(s.liters || 0);
+    return drove > 0 || liters > 0;
   });
 
   const now = new Date();
@@ -27,7 +29,7 @@ export default function AvgConsumptionAnalyticsModal({
   const availableMonths = Array.from(
     new Set(
       validShifts
-        .map((s) => (s.date ? s.date.slice(0, 7) : null))
+        .map((s) => (s.date ? String(s.date).slice(0, 7) : null))
         .filter(Boolean),
     ),
   )
@@ -36,14 +38,14 @@ export default function AvgConsumptionAnalyticsModal({
 
   const filteredShifts = validShifts.filter((s) => {
     if (selectedMonth === "all") return true;
-    return s.date && s.date.startsWith(selectedMonth);
+    return s.date && String(s.date).startsWith(selectedMonth);
   });
 
   const thisMonthShifts = validShifts.filter(
-    (s) => s.date && s.date.startsWith(currentMonthKey),
+    (s) => s.date && String(s.date).startsWith(currentMonthKey),
   );
   const lastMonthShifts = validShifts.filter(
-    (s) => s.date && s.date.startsWith(lastMonthKey),
+    (s) => s.date && String(s.date).startsWith(lastMonthKey),
   );
 
   const aggregateConsumption = (shiftsList) => {
@@ -57,11 +59,19 @@ export default function AvgConsumptionAnalyticsModal({
             `Employee ID: ${s.employee_id}`;
       const drove = parseFloat(s.drove_km || s.ankunft_km - s.abfahrt_km || 0);
       const liters = parseFloat(s.liters || 0);
+      const fuelCost = parseFloat(s.fuel_cost || 0);
 
       if (!acc[key])
-        acc[key] = { name: key, totalKm: 0, totalLiters: 0, count: 0 };
+        acc[key] = {
+          name: key,
+          totalKm: 0,
+          totalLiters: 0,
+          totalCost: 0,
+          count: 0,
+        };
       acc[key].totalKm += drove;
       acc[key].totalLiters += liters;
+      acc[key].totalCost += fuelCost;
       acc[key].count += 1;
       return acc;
     }, {});
@@ -93,11 +103,11 @@ export default function AvgConsumptionAnalyticsModal({
             </div>
             <div>
               <h3 className="text-xl font-bold text-white">
-                Average Fuel Efficiency Analytics (L/100km)
+                Average Fuel Efficiency Analytics (L/100km & €/L)
               </h3>
               <p className="text-slate-400 text-xs">
-                Inspect vehicle and employee fuel efficiency trends and monthly
-                comparisons.
+                Kraftstoffverbrauch und Literpreise nach Fahrzeug oder
+                Mitarbeiter (Fahrer & Beifahrer).
               </p>
             </div>
           </div>
@@ -198,15 +208,19 @@ export default function AvgConsumptionAnalyticsModal({
                       const avg =
                         item.totalKm > 0
                           ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
-                          : 0;
-                      const pct = Math.min((avg / 40) * 100, 100);
+                          : "0.0";
+                      const pct = Math.min((parseFloat(avg) / 40) * 100, 100);
+                      const pricePerL =
+                        item.totalLiters > 0 && item.totalCost > 0
+                          ? ` • €${(item.totalCost / item.totalLiters).toFixed(2)}/L`
+                          : "";
 
                       return (
                         <div key={item.name} className="space-y-1">
                           <div className="flex justify-between text-xs text-slate-300">
                             <span>{item.name}</span>
                             <span className="font-semibold text-emerald-400">
-                              {avg} L/100km
+                              {avg} L/100km{pricePerL}
                             </span>
                           </div>
                           <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
@@ -243,15 +257,19 @@ export default function AvgConsumptionAnalyticsModal({
                       const avg =
                         item.totalKm > 0
                           ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
-                          : 0;
-                      const pct = Math.min((avg / 40) * 100, 100);
+                          : "0.0";
+                      const pct = Math.min((parseFloat(avg) / 40) * 100, 100);
+                      const pricePerL =
+                        item.totalLiters > 0 && item.totalCost > 0
+                          ? ` • €${(item.totalCost / item.totalLiters).toFixed(2)}/L`
+                          : "";
 
                       return (
                         <div key={item.name} className="space-y-1">
                           <div className="flex justify-between text-xs text-slate-300">
                             <span>{item.name}</span>
                             <span className="font-semibold text-emerald-400">
-                              {avg} L/100km
+                              {avg} L/100km{pricePerL}
                             </span>
                           </div>
                           <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
@@ -278,7 +296,12 @@ export default function AvgConsumptionAnalyticsModal({
                   const avg =
                     item.totalKm > 0
                       ? ((item.totalLiters / item.totalKm) * 100).toFixed(1)
-                      : 0;
+                      : "0.0";
+                  const avgPricePerL =
+                    item.totalLiters > 0 && item.totalCost > 0
+                      ? (item.totalCost / item.totalLiters).toFixed(3)
+                      : "0.000";
+
                   return (
                     <div
                       key={item.name}
@@ -292,7 +315,7 @@ export default function AvgConsumptionAnalyticsModal({
                           {item.count} shifts
                         </span>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 bg-slate-800 p-2.5 rounded-lg text-center border border-slate-700">
+                      <div className="grid grid-cols-4 gap-2 bg-slate-800 p-2.5 rounded-lg text-center border border-slate-700">
                         <div>
                           <span className="text-[10px] text-slate-400 uppercase block">
                             Total KM
@@ -315,6 +338,14 @@ export default function AvgConsumptionAnalyticsModal({
                           </span>
                           <span className="text-xs font-bold text-emerald-400">
                             {avg} L/100km
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase block">
+                            Avg €/Liter
+                          </span>
+                          <span className="text-xs font-bold text-blue-300">
+                            €{avgPricePerL}
                           </span>
                         </div>
                       </div>
