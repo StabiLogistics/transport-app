@@ -18,7 +18,4 @@ const supabaseAnonKey =
     process.env.REACT_APP_SUPABASE_ANON_KEY) ||
   "";
 
-// 🔍 DEBUG: Check what URL is loaded
-console.log("Loaded Supabase URL:", supabaseUrl);
-
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);

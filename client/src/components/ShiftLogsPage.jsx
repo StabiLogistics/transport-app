@@ -3,7 +3,6 @@ import axios from "axios";
 import {
   Users,
   Truck,
-  UserCheck,
   Calendar,
   Search,
   Palmtree,
@@ -33,7 +32,24 @@ const formatDate = (isoString) => {
   });
 };
 
+const isFreeEntry = (item) => {
+  if (!item) return false;
+  const type = (item.shift_type || "").trim().toLowerCase();
+  const tour = (item.tour || "").trim().toLowerCase();
+  const remark = (item.bemerkung || "").trim().toLowerCase();
+
+  return (
+    type === "frei" ||
+    type === "free" ||
+    tour === "frei" ||
+    tour === "free" ||
+    tour === "nicht geplant" ||
+    remark === "frei"
+  );
+};
+
 const calculateShiftHours = (s) => {
+  if (isFreeEntry(s)) return 0.0;
   const existing = parseFloat(s.total_hours);
   if (!isNaN(existing) && existing > 0) return existing;
 
@@ -54,9 +70,9 @@ const calculateShiftHours = (s) => {
 };
 
 const groupContiguousShifts = (shiftsList) => {
-  const sorted = [...shiftsList].sort(
-    (a, b) => new Date(a.date) - new Date(b.date),
-  );
+  const sorted = [...shiftsList]
+    .filter((s) => !isFreeEntry(s))
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
   const result = [];
   let i = 0;
 
@@ -108,7 +124,9 @@ const groupContiguousShifts = (shiftsList) => {
         nextRemark.includes("sick");
 
       const sameType = (isHoliday && nextHoliday) || (isSick && nextSick);
-      const sameStatus = next.approval_status === current.approval_status;
+      const currStatus = (current.approval_status || "pending").toLowerCase();
+      const nextStatus = (next.approval_status || "pending").toLowerCase();
+      const sameStatus = nextStatus === currStatus;
 
       const currD = new Date(group[group.length - 1].date);
       const nextD = new Date(next.date);
@@ -205,7 +223,7 @@ export default function ShiftLogsPage({ onBack }) {
   }, [usersData, searchQuery]);
 
   const getUserStatsForPeriod = (user) => {
-    const shifts = user.allShifts || [];
+    const shifts = (user.allShifts || []).filter((s) => !isFreeEntry(s));
 
     const periodShifts = shifts.filter((s) => {
       if (!s.date) return false;
@@ -243,7 +261,7 @@ export default function ShiftLogsPage({ onBack }) {
     let totalWorkedDays = 0;
 
     shifts.forEach((s) => {
-      if (isHolidayShift(s) || isSickShift(s)) return;
+      if (isHolidayShift(s) || isSickShift(s) || isFreeEntry(s)) return;
       const hrs = calculateShiftHours(s);
       const shiftDateStr = (s.date || "").substring(0, 10);
 
@@ -262,30 +280,34 @@ export default function ShiftLogsPage({ onBack }) {
         : "0.00";
 
     const periodHolidaysPending = periodShifts.filter(
-      (s) => isHolidayShift(s) && s.approval_status === "pending",
+      (s) =>
+        isHolidayShift(s) &&
+        (!s.approval_status ||
+          String(s.approval_status).toLowerCase() === "pending"),
     ).length;
 
     const periodHolidaysApproved = periodShifts.filter(
       (s) =>
         isHolidayShift(s) &&
-        (s.approval_status === "approved" || !s.approval_status),
+        String(s.approval_status || "").toLowerCase() === "approved",
     ).length;
 
     const yearlyApprovedHolidays = shifts.filter((s) => {
       if (!s.date) return false;
       const isThisYear = s.date.startsWith(selectedYear);
-      const isApproved = s.approval_status === "approved" || !s.approval_status;
+      const isApproved =
+        String(s.approval_status || "").toLowerCase() === "approved";
       return isThisYear && isHolidayShift(s) && isApproved;
     }).length;
 
     const periodSickDays = periodShifts.filter(
       (s) =>
         isSickShift(s) &&
-        (s.approval_status === "approved" || !s.approval_status),
+        String(s.approval_status || "").toLowerCase() === "approved",
     ).length;
 
     const regularShifts = periodShifts.filter(
-      (s) => !isHolidayShift(s) && !isSickShift(s),
+      (s) => !isHolidayShift(s) && !isSickShift(s) && !isFreeEntry(s),
     ).length;
 
     const totalAllowance = user.annualAllowance || 30;
@@ -360,15 +382,17 @@ export default function ShiftLogsPage({ onBack }) {
 
   const exportSingleUserCSV = (user, stats) => {
     const headers = ["Date", "Tour", "Start", "End", "Hours", "Status", "Note"];
-    const rows = (stats.periodShifts || []).map((s) => [
-      `"${formatDate(s.date)}"`,
-      `"${s.tour || "Standard"}"`,
-      `"${s.shift_start || "-"}"`,
-      `"${s.shift_end || "-"}"`,
-      `"${calculateShiftHours(s)}"`,
-      `"${s.approval_status || "Approved"}"`,
-      `"${s.bemerkung || ""}"`,
-    ]);
+    const rows = (stats.periodShifts || [])
+      .filter((s) => !isFreeEntry(s))
+      .map((s) => [
+        `"${formatDate(s.date)}"`,
+        `"${s.tour || "Standard"}"`,
+        `"${s.shift_start || "-"}"`,
+        `"${s.shift_end || "-"}"`,
+        `"${calculateShiftHours(s)}"`,
+        `"${s.approval_status || "Pending"}"`,
+        `"${s.bemerkung || ""}"`,
+      ]);
 
     const csvContent =
       "data:text/csv;charset=utf-8," +
@@ -916,11 +940,11 @@ export default function ShiftLogsPage({ onBack }) {
                     Anwesenheitsübersicht (Klick auf ein Datum für Details)
                   </h4>
                   <ShiftCalendarWidget
-                    shifts={
+                    shifts={(
                       selectedUserDetail.stats.periodShifts ||
                       selectedUserDetail.shifts ||
                       []
-                    }
+                    ).filter((s) => !isFreeEntry(s))}
                   />
                 </div>
               ) : selectedUserDetail.stats.periodShifts.length === 0 ? (
@@ -945,7 +969,10 @@ export default function ShiftLogsPage({ onBack }) {
                     tourStr.includes("krank") ||
                     remark.includes("krank") ||
                     remark.includes("sick");
-                  const isPending = s.approval_status === "pending";
+                  const statusLower = (s.approval_status || "").toLowerCase();
+                  const isPending =
+                    (isHoliday || isSick) &&
+                    (!statusLower || statusLower === "pending");
                   const shiftHours = calculateShiftHours(s);
 
                   return (
@@ -976,14 +1003,20 @@ export default function ShiftLogsPage({ onBack }) {
                           )}
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              s.approval_status === "approved"
+                              statusLower === "approved"
                                 ? "bg-emerald-500/20 text-emerald-400"
-                                : s.approval_status === "rejected"
+                                : statusLower === "rejected"
                                   ? "bg-red-500/20 text-red-400"
                                   : "bg-yellow-500/20 text-yellow-400 animate-pulse"
                             }`}
                           >
-                            {s.approval_status || "Approved"}
+                            {statusLower === "approved"
+                              ? "Approved"
+                              : statusLower === "rejected"
+                                ? "Rejected"
+                                : isHoliday || isSick
+                                  ? "Pending"
+                                  : "Approved"}
                           </span>
                         </div>
 

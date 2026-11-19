@@ -14,6 +14,7 @@ import {
   Fuel,
   AlertTriangle,
   CheckCheck,
+  Info,
 } from "lucide-react";
 import ChangePasswordModal from "./ChangePasswordModal";
 import ShiftCalendarWidget from "./ShiftCalendarWidget";
@@ -58,6 +59,22 @@ const toCleanDate = (val) => {
   return str.substring(0, 10);
 };
 
+const isFreeEntry = (item) => {
+  if (!item) return false;
+  const type = (item.shift_type || "").trim().toLowerCase();
+  const tour = (item.tour || "").trim().toLowerCase();
+  const remark = (item.bemerkung || "").trim().toLowerCase();
+
+  return (
+    type === "frei" ||
+    type === "free" ||
+    tour === "frei" ||
+    tour === "free" ||
+    tour === "nicht geplant" ||
+    remark === "frei"
+  );
+};
+
 const getDecimalHours = (start, end) => {
   if (!start || !end) return 0;
   const [startH, startM] = start.split(":").map(Number);
@@ -71,6 +88,8 @@ const getDecimalHours = (start, end) => {
 const expandDateRanges = (shiftsArray = []) => {
   const result = [];
   shiftsArray.forEach((s) => {
+    if (isFreeEntry(s)) return;
+
     const startDateStr = toCleanDate(s.date);
     const endDateStr = toCleanDate(s.end_date || s.date);
     const remark = (s.bemerkung || "").toLowerCase();
@@ -207,6 +226,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const [showWeeklyModal, setShowWeeklyModal] = useState(false);
   const [weeklyAlreadySentQuestion, setWeeklyAlreadySentQuestion] =
     useState(null);
+  const [weeklyConfirmEmptyStep, setWeeklyConfirmEmptyStep] = useState(false);
   const [weeklyStatusMap, setWeeklyStatusMap] = useState({});
 
   const defaultFormState = {
@@ -260,7 +280,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
       if (res?.data) {
         setLeaveStats(res.data);
         const fetchedShifts = Array.isArray(res.data.shifts)
-          ? res.data.shifts
+          ? res.data.shifts.filter((s) => !isFreeEntry(s))
           : [];
         setRawShifts(fetchedShifts);
 
@@ -312,6 +332,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
     ).padStart(2, "0")}`;
 
     const regularShifts = rawShifts.filter((s) => {
+      if (isFreeEntry(s)) return false;
       const tourStr = (s.tour || "").toLowerCase();
       const remark = (s.bemerkung || "").toLowerCase();
       const isLeave =
@@ -445,6 +466,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
   const groupedHistoryShifts = useMemo(() => {
     const filtered = rawShifts.filter((s) => {
+      if (isFreeEntry(s)) return false;
       const dateStr = toCleanDate(s.date);
       if (!dateStr) return false;
       if (selectedMonth && !dateStr.startsWith(selectedMonth)) return false;
@@ -472,6 +494,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
   const groupedLeaveUpdates = useMemo(() => {
     const leaveUpdates = rawShifts.filter((s) => {
+      if (isFreeEntry(s)) return false;
       const isLeave =
         s.shift_type === "urlaub" ||
         s.shift_type === "krank" ||
@@ -487,9 +510,15 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
   const handlePrepareWeeklySubmission = () => {
     setWeeklyAlreadySentQuestion(null);
+    setWeeklyConfirmEmptyStep(false);
     const initialMap = {};
     workWeekDays.forEach((dateStr) => {
-      const existing = rawShifts.find((s) => toCleanDate(s.date) === dateStr);
+      const existing = rawShifts.find(
+        (s) =>
+          !isFreeEntry(s) &&
+          toCleanDate(s.date) === dateStr &&
+          String(s.approval_status || "").toLowerCase() !== "rejected",
+      );
       if (existing) {
         const remark = (existing.bemerkung || "").toLowerCase();
         const tourStr = (existing.tour || "").toLowerCase();
@@ -501,21 +530,32 @@ export default function UnifiedEmployeeDashboard({ user }) {
           existing.shift_type === "krank" ||
           tourStr.includes("krank") ||
           remark.includes("krank");
+        const isPending =
+          (isHoliday || isSick) &&
+          (!existing.approval_status ||
+            String(existing.approval_status).toLowerCase() === "pending");
 
         initialMap[dateStr] = {
           status: isHoliday ? "urlaub" : isSick ? "krank" : "shift",
           data: existing,
+          isPending,
           appliedLabel: isHoliday
-            ? "Urlaub beantragt / erfasst"
+            ? isPending
+              ? "Urlaub beantragt (Ausstehend)"
+              : "Urlaub genehmigt"
             : isSick
-              ? "Krankmeldung erfasst"
+              ? isPending
+                ? "Krankmeldung eingereicht (Ausstehend)"
+                : "Krankmeldung genehmigt"
               : "Schicht erfasst",
         };
       } else {
+        // Default unassigned days to empty ("") so nothing is sent unless user selects Urlaub/Krank
         initialMap[dateStr] = {
-          status: "urlaub",
+          status: "",
           data: null,
-          appliedLabel: "Kein Eintrag (Urlaub / Frei / Krank wählen)",
+          isPending: false,
+          appliedLabel: "Nicht eingetragen (Leer)",
         };
       }
     });
@@ -523,34 +563,67 @@ export default function UnifiedEmployeeDashboard({ user }) {
     setShowWeeklyModal(true);
   };
 
+  // Unassigned days in the current Mo-Fr week that have no DB record and no leave selected
+  const unassignedWeekDays = useMemo(() => {
+    return workWeekDays.filter((dateStr) => {
+      const item = weeklyStatusMap[dateStr];
+      return !item?.data && !item?.status;
+    });
+  }, [workWeekDays, weeklyStatusMap]);
+
+  const handleAttemptWeeklySubmit = () => {
+    if (unassignedWeekDays.length > 0 && !weeklyConfirmEmptyStep) {
+      setWeeklyConfirmEmptyStep(true);
+      return;
+    }
+    handleSubmitWeeklyReport();
+  };
+
   const handleSubmitWeeklyReport = async () => {
     setLoading(true);
     setError("");
     try {
       const token = localStorage.getItem("token");
+      let sentCount = 0;
 
+      // Only send explicit "urlaub" or "krank" entries as PENDING requests for admin approval;
+      // unassigned/empty days send NOTHING to backend
       for (const dateStr of workWeekDays) {
         const item = weeklyStatusMap[dateStr];
-        if (!item?.data && item?.status) {
+        if (
+          !item?.data &&
+          (item?.status === "urlaub" || item?.status === "krank")
+        ) {
+          const isHoliday = item.status === "urlaub";
           await axios.post(
             `http://localhost:5001/api/shifts`,
             {
               date: dateStr,
+              end_date: dateStr,
               shift_type: item.status,
               role_played: activeRole,
-              tour: item.status.toUpperCase(),
-              kfz: "Wochenbericht",
-              shift_start: "08:00",
-              shift_end: "17:00",
+              tour: isHoliday ? "Urlaub" : "Krankmeldung",
+              kfz: "",
+              shift_start: "",
+              shift_end: "",
+              approval_status: "pending",
+              status: "pending",
+              bemerkung: isHoliday
+                ? "Urlaubsantrag über Wochenübersicht (Wartet auf Admin-Genehmigung)"
+                : "Krankmeldung über Wochenübersicht (Wartet auf Admin-Genehmigung)",
             },
             { headers: { Authorization: `Bearer ${token}` } },
           );
+          sentCount++;
         }
       }
 
       setSuccessMessage(
-        "Wochenbericht (Montag bis Freitag) erfolgreich übermittelt!",
+        sentCount > 0
+          ? `${sentCount} Antrag/Anträge (Urlaub/Krank) wurden als AUSSTEHEND zur Genehmigung an den Admin gesendet.`
+          : "Wochenübersicht bestätigt! Nicht eingetragene Tage wurden nicht an das Backend gesendet und zählen nicht als Schicht/Stunden.",
       );
+      setWeeklyConfirmEmptyStep(false);
       setShowWeeklyModal(false);
       fetchEmployeeData();
     } catch (err) {
@@ -609,6 +682,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const findExistingEntriesOnDates = (targetDates) => {
     const dateSet = new Set(targetDates);
     return calendarShifts.filter((s) => {
+      if (isFreeEntry(s)) return false;
       if (s.approval_status === "rejected") return false;
       return dateSet.has(toCleanDate(s.date));
     });
@@ -696,6 +770,8 @@ export default function UnifiedEmployeeDashboard({ user }) {
         end_date: endDate,
         shift_type: shiftType,
         role_played: activeRole,
+        approval_status: "pending",
+        status: "pending",
       };
 
       const targetDates = getDatesBetween(startDate, endDate);
@@ -861,7 +937,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                     <span className="text-[11px] font-semibold text-amber-300">
                       {!isHoliday && !isSick && item.shift_start
                         ? `${item.shift_start} - ${item.shift_end}`
-                        : item.approval_status || "Erfasst"}
+                        : item.approval_status || "Ausstehend"}
                     </span>
                   </div>
                 );
@@ -1443,7 +1519,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
       <ShiftCalendarWidget shifts={calendarShifts} />
 
-      {/* Weekly Report Modal */}
+      {/* Weekly Overview Modal (Frei removed; Urlaub/Krank submitted as PENDING admin requests; empty days send nothing) */}
       {showWeeklyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4">
@@ -1451,11 +1527,14 @@ export default function UnifiedEmployeeDashboard({ user }) {
               <div className="flex items-center gap-2">
                 <CalendarCheck className="text-emerald-400" size={20} />
                 <h3 className="text-base font-bold text-white">
-                  Wochenbericht (Montag bis Freitag)
+                  Wochenübersicht (Montag bis Freitag)
                 </h3>
               </div>
               <button
-                onClick={() => setShowWeeklyModal(false)}
+                onClick={() => {
+                  setShowWeeklyModal(false);
+                  setWeeklyConfirmEmptyStep(false);
+                }}
                 className="p-1 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X size={18} />
@@ -1496,10 +1575,69 @@ export default function UnifiedEmployeeDashboard({ user }) {
                   Schließen
                 </button>
               </div>
+            ) : weeklyConfirmEmptyStep ? (
+              <div className="space-y-4 py-2">
+                <div className="p-4 bg-amber-500/10 border border-amber-500/40 rounded-xl space-y-2 text-xs">
+                  <div className="flex items-center gap-2 font-bold text-amber-300 text-sm">
+                    <Info size={18} />
+                    <span>Hinweis zu nicht eingetragenen Tagen</span>
+                  </div>
+                  <p className="text-slate-200 leading-relaxed">
+                    Folgende Tage sind noch <strong>nicht eingetragen</strong>{" "}
+                    und werden <strong>nicht an das Backend gesendet</strong>:
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {unassignedWeekDays.map((d) => (
+                      <span
+                        key={d}
+                        className="px-2.5 py-1 bg-slate-800 border border-slate-700 rounded-lg font-bold text-amber-200"
+                      >
+                        {formatDate(d)}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-slate-300 pt-2 leading-relaxed">
+                    Diese leeren Tage werden{" "}
+                    <strong>
+                      nicht als Schicht oder Arbeitsstunden für die Woche
+                      berechnet
+                    </strong>
+                    . Falls du an einem dieser Tage gearbeitet hast oder einen
+                    Eintrag ergänzen möchtest, füge ihn bitte direkt über das{" "}
+                    <strong>Schichterfassungsformular</strong> hinzu.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWeeklyConfirmEmptyStep(false);
+                      setShowWeeklyModal(false);
+                    }}
+                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs rounded-xl transition cursor-pointer"
+                  >
+                    Zum Formular wechseln (Schicht nachtragen)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSubmitWeeklyReport}
+                    disabled={loading}
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow transition cursor-pointer"
+                  >
+                    {loading
+                      ? "Wird gesendet..."
+                      : "Verstanden, ohne diese Tage fortfahren"}
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="space-y-4">
                 <p className="text-xs text-slate-400">
-                  Übersicht der Arbeitstage (Montag bis Freitag):
+                  Übersicht der Arbeitstage (Montag bis Freitag). Urlaubs- und
+                  Krankmeldungen werden als{" "}
+                  <strong>Anfrage (Ausstehend)</strong> an den Admin gesendet;
+                  leere Tage werden nicht als Schicht gezählt:
                 </p>
                 <div className="space-y-2.5 max-h-72 overflow-y-auto">
                   {workWeekDays.map((dateStr) => {
@@ -1513,16 +1651,22 @@ export default function UnifiedEmployeeDashboard({ user }) {
                           {formatDate(dateStr)}
                         </span>
                         {item.data ? (
-                          <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-400 rounded font-semibold text-[11px]">
+                          <span
+                            className={`px-2.5 py-1 rounded font-semibold text-[11px] ${
+                              item.isPending
+                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                : "bg-emerald-500/20 text-emerald-400"
+                            }`}
+                          >
                             {item.appliedLabel}
                           </span>
                         ) : (
                           <div className="flex items-center gap-2">
-                            <span className="text-amber-400 text-[11px]">
-                              Status:
+                            <span className="text-slate-400 text-[11px]">
+                              Aktion:
                             </span>
                             <select
-                              value={item.status || "urlaub"}
+                              value={item.status || ""}
                               onChange={(e) => {
                                 const val = e.target.value;
                                 setWeeklyStatusMap((prev) => ({
@@ -1530,11 +1674,17 @@ export default function UnifiedEmployeeDashboard({ user }) {
                                   [dateStr]: { ...prev[dateStr], status: val },
                                 }));
                               }}
-                              className="bg-slate-900 border border-slate-700 text-xs text-white rounded p-1.5 outline-none"
+                              className="bg-slate-900 border border-slate-700 text-xs text-white rounded-lg p-1.5 outline-none"
                             >
-                              <option value="urlaub">Urlaub beantragt</option>
-                              <option value="krank">Krankmeldung</option>
-                              <option value="frei">Frei / Ausgleich</option>
+                              <option value="">
+                                Nicht eingetragen (Leer lassen)
+                              </option>
+                              <option value="urlaub">
+                                Urlaub beantragen (Admin-Anfrage)
+                              </option>
+                              <option value="krank">
+                                Krankmeldung einreichen (Admin-Anfrage)
+                              </option>
                             </select>
                           </div>
                         )}
@@ -1544,13 +1694,13 @@ export default function UnifiedEmployeeDashboard({ user }) {
                 </div>
 
                 <button
-                  onClick={handleSubmitWeeklyReport}
+                  onClick={handleAttemptWeeklySubmit}
                   disabled={loading}
                   className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow transition cursor-pointer"
                 >
                   {loading
-                    ? "Übermittle..."
-                    : "Wochenbericht (Mo-Fr) an Admin senden"}
+                    ? "Sende Anfrage..."
+                    : "Wochenübersicht prüfen & Anfrage senden"}
                 </button>
               </div>
             )}
@@ -1749,6 +1899,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
                     shift.total_hours ||
                     getDecimalHours(shift.shift_start, shift.shift_end);
 
+                  const statusLower = (
+                    shift.approval_status || ""
+                  ).toLowerCase();
+
                   return (
                     <div
                       key={shift.id || idx}
@@ -1834,8 +1988,20 @@ export default function UnifiedEmployeeDashboard({ user }) {
                           </span>
                           <span className="text-slate-400">
                             Status:{" "}
-                            <strong className="text-white">
-                              {shift.approval_status || "Genehmigt"}
+                            <strong
+                              className={
+                                statusLower === "approved"
+                                  ? "text-emerald-400"
+                                  : statusLower === "rejected"
+                                    ? "text-red-400"
+                                    : "text-amber-300"
+                              }
+                            >
+                              {statusLower === "approved"
+                                ? "Genehmigt"
+                                : statusLower === "rejected"
+                                  ? "Abgelehnt"
+                                  : "Ausstehend (Admin-Prüfung)"}
                             </strong>
                           </span>
                         </div>
