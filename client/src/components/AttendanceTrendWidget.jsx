@@ -2,8 +2,6 @@ import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import {
   BarChart3,
-  Palmtree,
-  Stethoscope,
   Users,
   Calendar,
   Gauge,
@@ -29,6 +27,22 @@ const MONTH_NAMES = [
 ];
 
 const FUEL_PRICE_PER_LITER = 1.75;
+
+const isFreeEntry = (item) => {
+  if (!item) return false;
+  const type = (item.shift_type || "").trim().toLowerCase();
+  const tour = (item.tour || "").trim().toLowerCase();
+  const remark = (item.bemerkung || "").trim().toLowerCase();
+
+  return (
+    type === "frei" ||
+    type === "free" ||
+    tour === "frei" ||
+    tour === "free" ||
+    tour === "nicht geplant" ||
+    remark === "frei"
+  );
+};
 
 export default function AttendanceTrendWidget() {
   const [loading, setLoading] = useState(false);
@@ -84,7 +98,7 @@ export default function AttendanceTrendWidget() {
         users.forEach((user) => {
           const shifts = user.allShifts || [];
           shifts.forEach((s) => {
-            if (!s.date) return;
+            if (!s.date || isFreeEntry(s)) return;
             const [y, m] = s.date.split("-");
             if (parseInt(y, 10) === parseInt(selectedYear, 10)) {
               const mIdx = parseInt(m, 10) - 1;
@@ -405,7 +419,7 @@ export default function AttendanceTrendWidget() {
                         style={{
                           height: `${Math.max(
                             Math.round((m.shifts / maxVal) * 100),
-                            4,
+                            m.shifts > 0 ? 4 : 0,
                           )}%`,
                         }}
                         className="w-1.5 sm:w-2 bg-blue-500/80 hover:bg-blue-400 rounded-t transition"

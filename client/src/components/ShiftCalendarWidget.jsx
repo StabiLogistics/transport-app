@@ -10,21 +10,36 @@ import {
   Stethoscope,
 } from "lucide-react";
 
+const isFreeEntry = (item) => {
+  if (!item) return false;
+  const type = (item.shift_type || "").trim().toLowerCase();
+  const tour = (item.tour || "").trim().toLowerCase();
+  const remark = (item.bemerkung || "").trim().toLowerCase();
+
+  return (
+    type === "frei" ||
+    type === "free" ||
+    tour === "frei" ||
+    tour === "free" ||
+    tour === "nicht geplant" ||
+    remark === "frei"
+  );
+};
+
 export default function ShiftCalendarWidget({ shifts = [] }) {
   const [currentDate, setCurrentDate] = useState(() => {
     const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() }; // 0-indexed month
+    return { year: now.getFullYear(), month: now.getMonth() };
   });
   const [activeModalDay, setActiveModalDay] = useState(null);
 
   const { year: currentYear, month: currentMonth } = currentDate;
 
-  // STRICT LOCAL STRING PARSER: Prevents any browser timezone shift by splitting raw YYYY-MM-DD strings
   const getRawDateKey = (dateInput) => {
     if (!dateInput) return null;
     const str = String(dateInput);
     if (str.length >= 10 && str.includes("-")) {
-      return str.substring(0, 10); // Extracts exact "YYYY-MM-DD" without timezone conversion
+      return str.substring(0, 10);
     }
     const d = new Date(dateInput);
     if (isNaN(d.getTime())) return null;
@@ -34,11 +49,11 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
     return `${y}-${m}-${day}`;
   };
 
-  // Build lookup map of shifts by raw date key
+  // Build lookup map of shifts by raw date key (excluding rejected & "Frei" entries)
   const shiftsMap = {};
   if (Array.isArray(shifts)) {
     shifts.forEach((item) => {
-      if (!item || !item.date) return;
+      if (!item || !item.date || isFreeEntry(item)) return;
       if (String(item.approval_status || "").toLowerCase() === "rejected")
         return;
 
@@ -50,7 +65,6 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
     });
   }
 
-  // Month navigation handlers
   const handlePrevMonth = () => {
     setCurrentDate((prev) => {
       if (prev.month === 0) {
@@ -69,9 +83,8 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
     });
   };
 
-  // Calendar Math using pure local days
   const firstDayOfWeek =
-    (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7; // Monday = 0
+    (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7;
   const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
   const monthNames = [
@@ -91,7 +104,6 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl text-white my-4">
-      {/* Header Controls */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <CalendarIcon size={18} className="text-blue-400" />
@@ -119,7 +131,6 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
         </div>
       </div>
 
-      {/* Legend Indicator Bar */}
       <div className="flex items-center gap-4 text-[11px] text-slate-400 mb-3 pb-2 border-b border-slate-800 font-medium">
         <span className="flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-blue-500"></span> Schicht
@@ -132,7 +143,6 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
         </span>
       </div>
 
-      {/* Weekday Labels */}
       <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400 mb-2">
         <span>Mo</span>
         <span>Di</span>
@@ -143,14 +153,11 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
         <span>So</span>
       </div>
 
-      {/* Matrix Grid */}
       <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-        {/* Empty spacers */}
         {Array.from({ length: firstDayOfWeek }).map((_, i) => (
           <div key={`spacer-${i}`} />
         ))}
 
-        {/* Days of Month */}
         {Array.from({ length: daysInMonth }).map((_, index) => {
           const dayNum = index + 1;
           const formattedDay = String(dayNum).padStart(2, "0");
@@ -217,7 +224,6 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
         })}
       </div>
 
-      {/* Day Details Modal */}
       {activeModalDay && (
         <div
           className="fixed inset-0 bg-black/75 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-fade-in"
@@ -255,6 +261,7 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
                   s.shift_type === "krank" ||
                   tour.includes("krank") ||
                   remark.includes("krank");
+                const statusLower = (s.approval_status || "").toLowerCase();
 
                 return (
                   <div
@@ -277,9 +284,24 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
                           </span>
                         )}
                       </span>
-                      <span className="text-[10px] bg-slate-900 px-2 py-0.5 rounded text-slate-400 font-mono">
-                        {s.role_played || "driver"}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {(isHoliday || isSick) && (
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
+                              statusLower === "approved"
+                                ? "bg-emerald-500/20 text-emerald-400"
+                                : "bg-amber-500/20 text-amber-300"
+                            }`}
+                          >
+                            {statusLower === "approved"
+                              ? "Genehmigt"
+                              : "Ausstehend"}
+                          </span>
+                        )}
+                        <span className="text-[10px] bg-slate-900 px-2 py-0.5 rounded text-slate-400 font-mono">
+                          {s.role_played || "driver"}
+                        </span>
+                      </div>
                     </div>
 
                     {!isHoliday &&

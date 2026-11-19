@@ -23,23 +23,41 @@ const formatDate = (isoString) => {
   });
 };
 
+const isFreeEntry = (item) => {
+  if (!item) return false;
+  const type = (item.shift_type || "").trim().toLowerCase();
+  const tour = (item.tour || "").trim().toLowerCase();
+  const remark = (item.bemerkung || "").trim().toLowerCase();
+
+  return (
+    type === "frei" ||
+    type === "free" ||
+    tour === "frei" ||
+    tour === "free" ||
+    tour === "nicht geplant" ||
+    remark === "frei"
+  );
+};
+
 export default function ShiftLogsAnalyticsModal({
   driverShifts = [],
   coDriverShifts = [],
   onClose,
 }) {
-  const [activeTab, setActiveTab] = useState("overview"); // 'overview' | 'drivers' | 'codrivers'
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedMonth, setSelectedMonth] = useState("current"); // 'current' | 'all' | 'YYYY-MM'
+  const [selectedMonth, setSelectedMonth] = useState("current");
 
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(
     now.getMonth() + 1,
   ).padStart(2, "0")}`;
 
+  const cleanDriverShifts = driverShifts.filter((s) => !isFreeEntry(s));
+  const cleanCoDriverShifts = coDriverShifts.filter((s) => !isFreeEntry(s));
+
   const allDates = [
-    ...driverShifts.map((s) => s.date),
-    ...coDriverShifts.map((s) => s.date),
+    ...cleanDriverShifts.map((s) => s.date),
+    ...cleanCoDriverShifts.map((s) => s.date),
   ].filter(Boolean);
 
   const availableMonths = Array.from(
@@ -50,7 +68,7 @@ export default function ShiftLogsAnalyticsModal({
 
   const filterByMonth = (list) => {
     return list.filter((s) => {
-      if (!s.date) return false;
+      if (!s.date || isFreeEntry(s)) return false;
       if (selectedMonth === "current")
         return s.date.startsWith(currentMonthKey);
       if (selectedMonth === "all") return true;
@@ -58,11 +76,12 @@ export default function ShiftLogsAnalyticsModal({
     });
   };
 
-  const filteredDrivers = filterByMonth(driverShifts);
-  const filteredCoDrivers = filterByMonth(coDriverShifts);
+  const filteredDrivers = filterByMonth(cleanDriverShifts);
+  const filteredCoDrivers = filterByMonth(cleanCoDriverShifts);
 
   const groupByUser = (shifts, roleName) => {
     return shifts.reduce((acc, s) => {
+      if (isFreeEntry(s)) return acc;
       const name =
         s.driver_name ||
         s.codriver_name ||

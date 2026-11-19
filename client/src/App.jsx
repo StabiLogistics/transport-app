@@ -6,19 +6,41 @@ import Login from "./components/Login";
 import UnifiedEmployeeDashboard from "./components/UnifiedEmployeeDashboard";
 import AdminDashboard from "./components/AdminDashboard";
 import NotFound from "./components/NotFound";
-import { LogOut, User, Truck } from "lucide-react";
+import { LogOut, User } from "lucide-react";
 import stabiLogo from "./assets/stabi_logistics_logo.jpg";
 
 // Setup global Axios response interceptor for token expiration auto-logout
+let isRedirectingToLogin = false;
+
 axios.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const status = error.response?.status;
+    const requestUrl = error.config?.url || "";
+    const msg = (
+      error.response?.data?.error ||
+      error.response?.data?.message ||
+      ""
+    ).toLowerCase();
+
+    const isExpiredToken403 =
+      status === 403 &&
+      !requestUrl.includes("/api/admin/") &&
+      (msg.includes("token") ||
+        msg.includes("expired") ||
+        msg.includes("invalid") ||
+        msg.includes("jwt") ||
+        msg === "");
+
+    if ((status === 401 || isExpiredToken403) && !isRedirectingToLogin) {
+      isRedirectingToLogin = true;
       localStorage.removeItem("token");
       localStorage.removeItem("user");
-      alert("Your session has expired. You have been logged out.");
-      window.location.href = "/";
+      if (window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
     }
+
     return Promise.reject(error);
   },
 );
