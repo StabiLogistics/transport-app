@@ -1,40 +1,5 @@
-# Dependencies
-node_modules/
-jspm_packages/
 
-# Environment Variables & Secrets
-.env
-.env.local
-.env.*.local
-
-# Build & Output files
-dist/
-build/
-.next/
-out/
-
-# Mobile specific
-.expo/
-android/app/build/
-ios/
-
-# OS Files
-.DS_Store
-Thumbs.db
-
-
-.cursor/
-.windsurf/
-
-
-
-# AI / Editor generated folders
+# ServiceNow extension generated files
+jsconfig.json
 **/agentrules/
-**/.agentrules/
 **/autoeomplete/
-**/autocomplete/
-# Editor / AI folders
-**/agentrules/
-**/.agentrules/
-**/autoeomplete/
-**/autocomplete/
