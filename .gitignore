@@ -21,3 +21,10 @@ ios/
 # OS Files
 .DS_Store
 Thumbs.db
+# IDE / AI Assistant folders
+agentrules/
+.agentrules/
+autoeomplete/
+autocomplete/
+.cursor/
+.windsurf/
