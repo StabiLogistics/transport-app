@@ -28,3 +28,9 @@ autoeomplete/
 autocomplete/
 .cursor/
 .windsurf/
+
+# Editor / AI folders
+**/agentrules/
+**/.agentrules/
+**/autoeomplete/
+**/autocomplete/
