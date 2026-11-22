@@ -34,3 +34,8 @@ autocomplete/
 **/.agentrules/
 **/autoeomplete/
 **/autocomplete/
+
+# ServiceNow extension generated files
+jsconfig.json
+**/agentrules/
+**/autoeomplete/
