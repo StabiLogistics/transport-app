@@ -3,3 +3,8 @@
 jsconfig.json
 **/agentrules/
 **/autoeomplete/
+
+# ServiceNow extension generated files
+jsconfig.json
+**/agentrules/
+**/autoeomplete/
