@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import axios from "axios";
 import {
   Clock,
   CheckCircle2,
@@ -8,6 +7,7 @@ import {
   ChevronRight,
   X,
 } from "lucide-react";
+import { getPendingLeaves, approveLeave } from "../../api/adminApi";
 
 export default function PendingLeaveKpiCard({ onRefreshSummary }) {
   const [pendingRequests, setPendingRequests] = useState([]);
@@ -16,15 +16,9 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
 
   const fetchPendingLeaves = async () => {
     try {
-      const token = localStorage.getItem("token");
-      const res = await axios.get(
-        "http://localhost:5001/api/admin/pending-leaves",
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      );
-      if (res.data.success) {
-        setPendingRequests(res.data.pendingRequests || []);
+      const data = await getPendingLeaves();
+      if (data.success) {
+        setPendingRequests(data.pendingRequests || []);
       }
     } catch (err) {
       console.error("Error fetching pending leaves:", err);
@@ -38,20 +32,15 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
   const handleAction = async (req, status) => {
     setActionLoadingId(req.id);
     try {
-      const token = localStorage.getItem("token");
-      const res = await axios.patch(
-        "http://localhost:5001/api/admin/approve-leave",
-        {
-          shiftId: req.id,
-          ids: req.ids || [req.id],
-          role: req.role,
-          status: status,
-          table: req.shift_type === "krank" ? "sick_leaves" : "vacations",
-        },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      const data = await approveLeave({
+        shiftId: req.id,
+        ids: req.ids || [req.id],
+        role: req.role,
+        status,
+        table: req.shift_type === "krank" ? "sick_leaves" : "vacations",
+      });
 
-      if (res.data.success) {
+      if (data.success) {
         setPendingRequests((prev) => prev.filter((item) => item.id !== req.id));
         fetchPendingLeaves();
         if (typeof onRefreshSummary === "function") {

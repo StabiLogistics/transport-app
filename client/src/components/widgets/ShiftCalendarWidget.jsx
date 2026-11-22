@@ -9,22 +9,8 @@ import {
   Palmtree,
   Stethoscope,
 } from "lucide-react";
-
-const isFreeEntry = (item) => {
-  if (!item) return false;
-  const type = (item.shift_type || "").trim().toLowerCase();
-  const tour = (item.tour || "").trim().toLowerCase();
-  const remark = (item.bemerkung || "").trim().toLowerCase();
-
-  return (
-    type === "frei" ||
-    type === "free" ||
-    tour === "frei" ||
-    tour === "free" ||
-    tour === "nicht geplant" ||
-    remark === "frei"
-  );
-};
+import { toCleanDate } from "../../utils/dateUtils";
+import { isFreeEntry, detectShiftCategory } from "../../utils/shiftUtils";
 
 export default function ShiftCalendarWidget({ shifts = [] }) {
   const [currentDate, setCurrentDate] = useState(() => {
@@ -35,21 +21,6 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
 
   const { year: currentYear, month: currentMonth } = currentDate;
 
-  const getRawDateKey = (dateInput) => {
-    if (!dateInput) return null;
-    const str = String(dateInput);
-    if (str.length >= 10 && str.includes("-")) {
-      return str.substring(0, 10);
-    }
-    const d = new Date(dateInput);
-    if (isNaN(d.getTime())) return null;
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
-
-  // Build lookup map of shifts by raw date key (excluding rejected & "Frei" entries)
   const shiftsMap = {};
   if (Array.isArray(shifts)) {
     shifts.forEach((item) => {
@@ -57,7 +28,7 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
       if (String(item.approval_status || "").toLowerCase() === "rejected")
         return;
 
-      const key = getRawDateKey(item.date);
+      const key = toCleanDate(item.date);
       if (key) {
         if (!shiftsMap[key]) shiftsMap[key] = [];
         shiftsMap[key].push(item);
@@ -66,21 +37,19 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
   }
 
   const handlePrevMonth = () => {
-    setCurrentDate((prev) => {
-      if (prev.month === 0) {
-        return { year: prev.year - 1, month: 11 };
-      }
-      return { ...prev, month: prev.month - 1 };
-    });
+    setCurrentDate((prev) =>
+      prev.month === 0
+        ? { year: prev.year - 1, month: 11 }
+        : { ...prev, month: prev.month - 1 },
+    );
   };
 
   const handleNextMonth = () => {
-    setCurrentDate((prev) => {
-      if (prev.month === 11) {
-        return { year: prev.year + 1, month: 0 };
-      }
-      return { ...prev, month: prev.month + 1 };
-    });
+    setCurrentDate((prev) =>
+      prev.month === 11
+        ? { year: prev.year + 1, month: 0 }
+        : { ...prev, month: prev.month + 1 },
+    );
   };
 
   const firstDayOfWeek =
@@ -171,23 +140,12 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
           let indicatorColor = null;
 
           if (hasEntries) {
-            const shift = dayShifts[0];
-            const remark = (shift.bemerkung || "").toLowerCase();
-            const tour = (shift.tour || "").toLowerCase();
-            const isHoliday =
-              shift.shift_type === "urlaub" ||
-              tour.includes("urlaub") ||
-              remark.includes("urlaub");
-            const isSick =
-              shift.shift_type === "krank" ||
-              tour.includes("krank") ||
-              remark.includes("krank");
-
-            if (isHoliday) {
+            const category = detectShiftCategory(dayShifts[0]);
+            if (category === "urlaub") {
               cellStyle =
                 "bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold hover:bg-amber-500/30 cursor-pointer shadow-sm";
               indicatorColor = "bg-amber-400";
-            } else if (isSick) {
+            } else if (category === "krank") {
               cellStyle =
                 "bg-red-500/20 border border-red-500/40 text-red-200 font-bold hover:bg-red-500/30 cursor-pointer shadow-sm";
               indicatorColor = "bg-red-400";
@@ -251,16 +209,9 @@ export default function ShiftCalendarWidget({ shifts = [] }) {
 
             <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
               {activeModalDay.shifts.map((s, idx) => {
-                const remark = (s.bemerkung || "").toLowerCase();
-                const tour = (s.tour || "").toLowerCase();
-                const isHoliday =
-                  s.shift_type === "urlaub" ||
-                  tour.includes("urlaub") ||
-                  remark.includes("urlaub");
-                const isSick =
-                  s.shift_type === "krank" ||
-                  tour.includes("krank") ||
-                  remark.includes("krank");
+                const category = detectShiftCategory(s);
+                const isHoliday = category === "urlaub";
+                const isSick = category === "krank";
                 const statusLower = (s.approval_status || "").toLowerCase();
 
                 return (

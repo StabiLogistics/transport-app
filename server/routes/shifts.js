@@ -276,13 +276,12 @@ router.post("/shifts", verifyToken, async (req, res) => {
     const d = datesList[0];
     const startKm = parseInt(abfahrt_km, 10) || 0;
     const endKm = parseInt(ankunft_km, 10) || 0;
-    const droveKm = endKm >= startKm ? endKm - startKm : 0;
 
-    // 1. Insert Core Shift Record
+    // 1. Insert Core Shift Record (drove_km is GENERATED ALWAYS in schema.sql)
     const shiftResult = await pool.query(
       `INSERT INTO shifts 
-        (employee_id, date, shift_start, shift_end, total_hours, tour, kfz, shift_type, approval_status, abfahrt_km, ankunft_km, drove_km, bemerkung, role_played)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        (employee_id, date, shift_start, shift_end, total_hours, tour, kfz, shift_type, approval_status, abfahrt_km, ankunft_km, bemerkung, role_played)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        RETURNING *;`,
       [
         userId,
@@ -296,7 +295,6 @@ router.post("/shifts", verifyToken, async (req, res) => {
         "approved",
         startKm,
         endKm,
-        droveKm,
         bemerkung || null,
         role_played,
       ],
