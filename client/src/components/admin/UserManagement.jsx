@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from "react";
-import axios from "axios";
 import {
   Users,
   Search,
@@ -11,6 +10,11 @@ import {
   Truck,
   UserCheck,
 } from "lucide-react";
+import {
+  getAdminUsers,
+  createAdminUser,
+  resetUserPassword,
+} from "../../api/adminApi";
 
 export default function UserManagement() {
   const [users, setUsers] = useState([]);
@@ -35,11 +39,8 @@ export default function UserManagement() {
     setLoading(true);
     setError("");
     try {
-      const token = localStorage.getItem("token");
-      const res = await axios.get("http://localhost:5001/api/admin/users", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setUsers(res.data.users || []);
+      const data = await getAdminUsers();
+      setUsers(data.users || []);
     } catch (err) {
       console.error("Error fetching users:", err);
       setError(err.response?.data?.error || "Failed to load user registry.");
@@ -57,10 +58,7 @@ export default function UserManagement() {
     setCreateMsg({ error: "", success: "" });
 
     try {
-      const token = localStorage.getItem("token");
-      await axios.post("http://localhost:5001/api/admin/users", newUserForm, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await createAdminUser(newUserForm);
 
       setCreateMsg({
         error: "",
@@ -86,12 +84,7 @@ export default function UserManagement() {
     setResetMsg({ error: "", success: "" });
 
     try {
-      const token = localStorage.getItem("token");
-      await axios.put(
-        `http://localhost:5001/api/admin/users/${resetTargetUser.id}/reset-password`,
-        { newPassword },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      await resetUserPassword(resetTargetUser.id, newPassword);
 
       setResetMsg({
         error: "",

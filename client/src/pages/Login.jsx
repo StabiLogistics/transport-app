@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import axios from "axios";
 import { Truck, Lock, Mail, Eye, EyeOff, LogIn } from "lucide-react";
 import stabiLogo from "../assets/stabi_logistics_logo.jpg";
+import { loginUser } from "../api/authApi";
 
 export default function Login({ onLoginSuccess }) {
   const [email, setEmail] = useState("");
@@ -16,19 +16,21 @@ export default function Login({ onLoginSuccess }) {
     setLoading(true);
 
     try {
-      const response = await axios.post("http://localhost:5001/api/login", {
-        email: email.trim(),
-        password,
-      });
+      const data = await loginUser({ email, password });
 
-      if (response.data.success) {
-        localStorage.setItem("token", response.data.token);
-        localStorage.setItem("user", JSON.stringify(response.data.user));
-        onLoginSuccess(response.data.user);
+      if (data?.success) {
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("user", JSON.stringify(data.user));
+        onLoginSuccess(data.user);
+      } else {
+        setError(
+          data?.error || "Failed to login. Please check your credentials.",
+        );
       }
     } catch (err) {
       setError(
         err.response?.data?.error ||
+          err.response?.data?.message ||
           "Failed to login. Please check your credentials.",
       );
     } finally {

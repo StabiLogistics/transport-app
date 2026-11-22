@@ -12,8 +12,10 @@ import {
   Clock,
   MapPin,
 } from "lucide-react";
+import formatDate from "../../utils/dateUtils";
+import isFreeEntry from "../../utils/shiftUtils";
 
-const formatDate = (isoString) => {
+/*const formatDate = (isoString) => {
   if (!isoString) return "";
   const date = new Date(isoString);
   return date.toLocaleDateString("de-DE", {
@@ -21,9 +23,9 @@ const formatDate = (isoString) => {
     month: "2-digit",
     year: "numeric",
   });
-};
+};*/
 
-const isFreeEntry = (item) => {
+/*const isFreeEntry = (item) => {
   if (!item) return false;
   const type = (item.shift_type || "").trim().toLowerCase();
   const tour = (item.tour || "").trim().toLowerCase();
@@ -37,7 +39,7 @@ const isFreeEntry = (item) => {
     tour === "nicht geplant" ||
     remark === "frei"
   );
-};
+};*/
 
 export default function ShiftLogsAnalyticsModal({
   driverShifts = [],

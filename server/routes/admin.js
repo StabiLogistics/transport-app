@@ -206,14 +206,14 @@ router.put("/shifts/:id", verifyToken, verifyAdmin, async (req, res) => {
 
     const startKm = parseInt(abfahrt_km, 10) || 0;
     const endKm = parseInt(ankunft_km, 10) || 0;
-    const droveKm = endKm >= startKm ? endKm - startKm : 0;
 
+    // drove_km is GENERATED ALWAYS AS (ankunft_km - abfahrt_km) STORED in schema.sql
     await pool.query(
       `UPDATE shifts 
        SET date = $1, tour = $2, kfz = $3, shift_start = $4, shift_end = $5, 
-           abfahrt_km = $6, ankunft_km = $7, drove_km = $8, bemerkung = $9,
-           role_played = COALESCE($10, role_played)
-       WHERE id = $11`,
+           abfahrt_km = $6, ankunft_km = $7, bemerkung = $8,
+           role_played = COALESCE($9, role_played)
+       WHERE id = $10`,
       [
         date,
         tour,
@@ -222,7 +222,6 @@ router.put("/shifts/:id", verifyToken, verifyAdmin, async (req, res) => {
         shift_end,
         startKm,
         endKm,
-        droveKm,
         bemerkung,
         role_played,
         id,

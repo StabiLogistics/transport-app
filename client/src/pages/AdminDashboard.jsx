@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import axios from "axios";
 import {
   Shield,
   Truck,
@@ -22,58 +21,27 @@ import {
   LayoutDashboard,
   Activity,
 } from "lucide-react";
-import UserManagement from "./UserManagement";
-import DrivenAnalyticsModal from "./DrivenAnalyticsModal";
-import FuelAnalyticsModal from "./FuelAnalyticsModal";
-import AvgConsumptionAnalyticsModal from "./AvgConsumptionAnalyticsModal";
-import ShiftLogsPage from "./ShiftLogsPage";
-import PendingLeaveKpiCard from "./PendingLeaveKpiCard.jsx";
-import AttendanceTrendWidget from "./AttendanceTrendWidget";
-import ShiftCalendarWidget from "./ShiftCalendarWidget.jsx";
+import {
+  getAdminKpis,
+  getVehicleDamages,
+  deleteAdminShift,
+  updateAdminShift,
+  createAdminUser,
+} from "../api/adminApi";
+import UserManagement from "../components/admin/UserManagement.jsx";
+import DrivenAnalyticsModal from "../components/analytics/DrivenAnalyticsModal.jsx";
+import FuelAnalyticsModal from "../components/analytics/FuelAnalyticsModal.jsx";
+import AvgConsumptionAnalyticsModal from "../components/analytics/AvgConsumptionAnalyticsModal.jsx";
+import ShiftLogsPage from "../pages/ShiftLogsPage.jsx";
+import PendingLeaveKpiCard from "../components/admin/PendingLeaveKpiCard.jsx";
+import AttendanceTrendWidget from "../components/widgets/AttendanceTrendWidget.jsx";
+import ShiftCalendarWidget from "../components/widgets/ShiftCalendarWidget.jsx";
 import AdminDamageAlertsWidget, {
   DamageReportsView,
-} from "./AdminDamageAlertsWidget";
-import VehiclePerformanceView from "./VehiclePerformanceView.jsx";
-
-const formatDate = (isoString) => {
-  if (!isoString) return "";
-  const date = new Date(isoString);
-  return date.toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
-
-const toCleanDate = (val) => {
-  if (!val) return "";
-  if (typeof val === "string" && val.length >= 10 && val.includes("-")) {
-    return val.substring(0, 10);
-  }
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return String(val).substring(0, 10);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-// Identify "Frei" (unscheduled / day off) entries so they are excluded from shift counts & tables
-const isFreeEntry = (item) => {
-  if (!item) return false;
-  const type = (item.shift_type || "").trim().toLowerCase();
-  const tour = (item.tour || "").trim().toLowerCase();
-  const remark = (item.bemerkung || "").trim().toLowerCase();
-
-  return (
-    type === "frei" ||
-    type === "free" ||
-    tour === "frei" ||
-    tour === "free" ||
-    tour === "nicht geplant" ||
-    remark === "frei"
-  );
-};
+} from "../components/admin/AdminDamageAlertsWidget.jsx";
+import VehiclePerformanceView from "../components/admin/VehiclePerformanceView.jsx";
+import { formatDate, toCleanDate } from "../utils/dateUtils.js";
+import { isFreeEntry } from "../utils/shiftUtils.js";
 
 const getDecimalHours = (start, end) => {
   if (!start || !end) return 0;
@@ -86,7 +54,6 @@ const getDecimalHours = (start, end) => {
   return Number(((endTotalMins - startTotalMins) / 60).toFixed(2));
 };
 
-// Get Monday YMD for any given YMD string so shifts group cleanly by ISO week (Mon - Sun)
 const getWeekMondayYMD = (ymd) => {
   const [y, m, d] = ymd.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
@@ -98,7 +65,6 @@ const getWeekMondayYMD = (ymd) => {
   ).padStart(2, "0")}`;
 };
 
-// Format date range like "16 - 20.11.2026"
 const formatCompactDateRange = (startYMD, endYMD) => {
   if (!startYMD) return "";
   const [sy, sm, sd] = startYMD.split("-");
@@ -115,7 +81,6 @@ const formatCompactDateRange = (startYMD, endYMD) => {
   return `${sd}.${sm}.${sy} - ${ed}.${em}.${ey}`;
 };
 
-// Format modal week header like "16 - 20 Nov 2026"
 const formatModalWeekHeaderRange = (mondayDate, fridayDate) => {
   const monDay = String(mondayDate.getDate()).padStart(2, "0");
   const friDay = String(fridayDate.getDate()).padStart(2, "0");
@@ -133,14 +98,12 @@ const formatModalWeekHeaderRange = (mondayDate, fridayDate) => {
   return `${monDay} ${monMonth} ${monYear} - ${friDay} ${friMonth} ${friYear}`;
 };
 
-// Group all valid submissions (excluding "Frei") by Employee + Week
 const groupByEmployeeWeek = (shiftsArray = []) => {
   if (!shiftsArray || shiftsArray.length === 0) return [];
 
   const groupsMap = new Map();
 
   shiftsArray.forEach((item) => {
-    // Skip "Frei" entries completely
     if (isFreeEntry(item)) return;
 
     const cleanDate = toCleanDate(item.date);
@@ -333,27 +296,18 @@ export default function AdminDashboard() {
     setError("");
 
     try {
-      const token = localStorage.getItem("token");
-      const [response, damagesRes] = await Promise.all([
-        axios.get("http://localhost:5001/api/admin/kpis", {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-        axios
-          .get("http://localhost:5001/api/admin/vehicle-damages", {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          .catch(() => null),
+      const [data, damagesData] = await Promise.all([
+        getAdminKpis(),
+        getVehicleDamages().catch(() => null),
       ]);
 
-      const data = response.data;
       const summary = data.companySummary || {};
-      // Filter out "Frei" entries globally so they are never treated as shifts
       const allShifts = (data.shifts || []).filter((s) => !isFreeEntry(s));
 
       setAllUnifiedShifts(allShifts);
 
-      if (damagesRes?.data?.damages) {
-        setReportedDamages(damagesRes.data.damages);
+      if (damagesData?.damages) {
+        setReportedDamages(damagesData.damages);
       }
 
       const driverData = allShifts.filter(
@@ -415,14 +369,8 @@ export default function AdminDashboard() {
       return;
 
     try {
-      const token = localStorage.getItem("token");
       for (const item of weekGroup.items) {
-        await axios.delete(
-          `http://localhost:5001/api/admin/shifts/${item.id}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          },
-        );
+        await deleteAdminShift(item.id, item.role_played);
       }
 
       fetchAdminData();
@@ -453,13 +401,10 @@ export default function AdminDashboard() {
   const handleSaveEdit = async (e) => {
     e.preventDefault();
     try {
-      const token = localStorage.getItem("token");
-      await axios.put(
-        `http://localhost:5001/api/admin/shifts/${editingShift.id}`,
+      await updateAdminShift(
+        editingShift.id,
+        editFormData.role_played,
         editFormData,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
       );
 
       setEditingShift(null);
@@ -495,10 +440,7 @@ export default function AdminDashboard() {
     setUserSuccess("");
 
     try {
-      const token = localStorage.getItem("token");
-      await axios.post("http://localhost:5001/api/admin/users", newUserForm, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await createAdminUser(newUserForm);
 
       setUserSuccess(`User "${newUserForm.name}" created successfully!`);
       setNewUserForm({ name: "", email: "", password: "", role: "employee" });
@@ -545,7 +487,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // Compute Monday, Friday, and formatted label (e.g. "16 - 20 Nov 2026") for the modal
   const selectedModalWeekInfo = useMemo(() => {
     const now = new Date();
     const currentDayOfWeek = now.getDay();
@@ -797,14 +738,14 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            <PendingLeaveKpiCard />
+            <PendingLeaveKpiCard onRefreshSummary={fetchAdminData} />
           </div>
 
           <div className="mt-8">
             <AttendanceTrendWidget />
           </div>
 
-          {/* Weekly Grouped Employee Table (Excludes "Frei", Typ/Tour, Rolle, KFZ hidden) */}
+          {/* Weekly Grouped Employee Table */}
           <div className="bg-slate-800 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden">
             <div className="flex border-b border-slate-700 bg-slate-800/90 items-center justify-between px-6 py-4">
               <h3 className="text-base font-bold text-white flex items-center gap-2.5">
@@ -1639,7 +1580,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Edit Shift Modal (z-[60] so it always opens cleanly above Person Details Modal) */}
+      {/* Edit Shift Modal */}
       {editingShift && (
         <div
           onClick={() => setEditingShift(null)}

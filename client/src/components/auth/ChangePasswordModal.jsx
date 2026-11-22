@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import axios from "axios";
 import { KeyRound, X } from "lucide-react";
+import { changePassword } from "../../api/authApi";
 
 export default function ChangePasswordModal({ onClose }) {
   const [formData, setFormData] = useState({
@@ -10,6 +10,7 @@ export default function ChangePasswordModal({ onClose }) {
   });
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,21 +21,19 @@ export default function ChangePasswordModal({ onClose }) {
       return setError("New passwords do not match.");
     }
 
+    setLoading(true);
     try {
-      const token = localStorage.getItem("token");
-      await axios.put(
-        "http://localhost:5001/api/update-password",
-        {
-          currentPassword: formData.currentPassword,
-          newPassword: formData.newPassword,
-        },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      await changePassword({
+        currentPassword: formData.currentPassword,
+        newPassword: formData.newPassword,
+      });
 
       setSuccess("Password updated successfully!");
       setTimeout(() => onClose(), 1500);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to update password.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -121,9 +120,10 @@ export default function ChangePasswordModal({ onClose }) {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm font-semibold cursor-pointer"
+              disabled={loading}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm font-semibold cursor-pointer disabled:opacity-50"
             >
-              Speichern
+              {loading ? "Speichert..." : "Speichern"}
             </button>
           </div>
         </form>

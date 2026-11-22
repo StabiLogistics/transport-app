@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import axios from "axios";
+import {
+  getVehicleDamages,
+  getAdminKpis,
+  updateVehicleDamage,
+  deleteVehicleDamage,
+  deleteAdminShift,
+} from "../../api/adminApi";
 import {
   AlertTriangle,
   ShieldAlert,
@@ -30,7 +36,6 @@ const getEmployeeName = (s) => {
   );
 };
 
-// Strictly evaluates the 4 pre-trip checklist items (returns true ONLY if at least one failed)
 const getChecklistDefects = (s) => {
   const data =
     s?.inspection_data && typeof s.inspection_data === "object"
@@ -117,31 +122,22 @@ export default function AdminDamageAlertsWidget({ activeView, onViewChange }) {
 
   const fetchBadgeData = useCallback(async () => {
     try {
-      const token = localStorage.getItem("token");
-      const [damagesRes, shiftsRes] = await Promise.all([
-        axios
-          .get("http://localhost:5001/api/admin/vehicle-damages", {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          .catch(() => null),
-        axios
-          .get("http://localhost:5001/api/admin/kpis", {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          .catch(() => null),
+      const [damagesData, shiftsData] = await Promise.all([
+        getVehicleDamages().catch(() => null),
+        getAdminKpis().catch(() => null),
       ]);
 
-      if (damagesRes?.data) {
-        const list = Array.isArray(damagesRes.data.damages)
-          ? damagesRes.data.damages
+      if (damagesData) {
+        const list = Array.isArray(damagesData.damages)
+          ? damagesData.damages
           : [];
         setDamages(list);
-        if (damagesRes.data.vehicleInspections) {
-          setVehicleInspections(damagesRes.data.vehicleInspections);
+        if (damagesData.vehicleInspections) {
+          setVehicleInspections(damagesData.vehicleInspections);
         }
       }
-      if (shiftsRes?.data?.shifts) {
-        setShifts(shiftsRes.data.shifts);
+      if (shiftsData?.shifts) {
+        setShifts(shiftsData.shifts);
       }
       setDismissedIds(getStoredArray(DISMISSED_STORAGE_KEY));
       setRepairedIds(getStoredArray(REPAIRED_STORAGE_KEY));
@@ -179,7 +175,10 @@ export default function AdminDamageAlertsWidget({ activeView, onViewChange }) {
     [...vehicleInspections, ...shifts].forEach((s) => {
       const defects = getChecklistDefects(s);
       if (!defects.hasDefect) return;
-      const key = `chk-${s.kfz || "unknown"}-${String(s.date || "").slice(0, 10)}-${s.id}`;
+      const key = `chk-${s.kfz || "unknown"}-${String(s.date || "").slice(
+        0,
+        10,
+      )}-${s.id}`;
       if (!dismissedIds.includes(key)) {
         uniqueMap.set(key, s);
       }
@@ -246,32 +245,22 @@ export function DamageReportsView() {
   const fetchReports = useCallback(async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem("token");
-      const [damagesRes, shiftsRes] = await Promise.all([
-        axios
-          .get("http://localhost:5001/api/admin/vehicle-damages", {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          .catch(() => null),
-        axios
-          .get("http://localhost:5001/api/admin/kpis", {
-            headers: { Authorization: `Bearer ${token}` },
-          })
-          .catch(() => null),
+      const [damagesData, shiftsData] = await Promise.all([
+        getVehicleDamages().catch(() => null),
+        getAdminKpis().catch(() => null),
       ]);
 
       const storedRepaired = getStoredArray(REPAIRED_STORAGE_KEY);
       setRepairedIds(storedRepaired);
 
-      if (damagesRes?.data) {
-        const rawDamages = Array.isArray(damagesRes.data.damages)
-          ? damagesRes.data.damages
+      if (damagesData) {
+        const rawDamages = Array.isArray(damagesData.damages)
+          ? damagesData.damages
           : [];
-        const allInspections = Array.isArray(damagesRes.data.vehicleInspections)
-          ? damagesRes.data.vehicleInspections
+        const allInspections = Array.isArray(damagesData.vehicleInspections)
+          ? damagesData.vehicleInspections
           : [];
 
-        // Keep both active damages and items previously marked as repaired (even if backend sets has_damage = false)
         const mergedMap = new Map();
         rawDamages.forEach((d) => mergedMap.set(String(d.id), d));
         allInspections.forEach((vi) => {
@@ -297,8 +286,8 @@ export function DamageReportsView() {
         setVehicleInspections(allInspections);
       }
 
-      if (shiftsRes?.data?.shifts) {
-        setShifts(shiftsRes.data.shifts);
+      if (shiftsData?.shifts) {
+        setShifts(shiftsData.shifts);
       }
       notifyBadgeSync();
     } catch (err) {
@@ -312,7 +301,6 @@ export function DamageReportsView() {
     fetchReports();
   }, [fetchReports]);
 
-  // Only vehicles where at least one of the 4 inspection items actually failed
   const failedChecklistInspections = useMemo(() => {
     const uniqueMap = new Map();
 
@@ -351,7 +339,9 @@ export function DamageReportsView() {
       ...damages.map((d) => `dmg-${d.id}`),
       ...failedChecklistInspections.map(
         (s) =>
-          `chk-${s.kfz || "unknown"}-${String(s.date || "").slice(0, 10)}-${s.id}`,
+          `chk-${s.kfz || "unknown"}-${String(s.date || "").slice(0, 10)}-${
+            s.id
+          }`,
       ),
     ];
     const merged = Array.from(new Set([...dismissedIds, ...allKeys]));
@@ -380,7 +370,6 @@ export function DamageReportsView() {
     const isNowRepaired =
       editForm.status === "repaired" || editForm.status === "resolved";
 
-    // Sync local repaired tracking
     if (isNowRepaired) {
       setRepairedIds(addStoredId(REPAIRED_STORAGE_KEY, editingDamage.id));
       setDismissedIds(
@@ -393,7 +382,6 @@ export function DamageReportsView() {
       );
     }
 
-    // Optimistic UI update
     setDamages((prev) =>
       prev.map((item) =>
         String(item.id) === String(editingDamage.id)
@@ -403,12 +391,7 @@ export function DamageReportsView() {
     );
 
     try {
-      const token = localStorage.getItem("token");
-      await axios.put(
-        `http://localhost:5001/api/admin/vehicle-damages/${editingDamage.id}`,
-        editForm,
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      await updateVehicleDamage(editingDamage.id, editForm);
     } catch (err) {
       console.warn(
         "Backend PUT /vehicle-damages/:id not available or failed, persisted locally:",
@@ -421,14 +404,12 @@ export function DamageReportsView() {
     }
   };
 
-  // Fixed Green Checkmark Button Handler
   const handleQuickMarkRepaired = async (e, damage) => {
     if (e) e.stopPropagation();
     if (!damage || processingId === damage.id) return;
 
     setProcessingId(damage.id);
 
-    // 1. Immediately persist repaired state & dismiss notification badge
     const updatedRepaired = addStoredId(REPAIRED_STORAGE_KEY, damage.id);
     const updatedDismissed = addStoredId(
       DISMISSED_STORAGE_KEY,
@@ -437,7 +418,6 @@ export function DamageReportsView() {
     setRepairedIds(updatedRepaired);
     setDismissedIds(updatedDismissed);
 
-    // 2. Optimistically update card UI to "Repariert"
     setDamages((prev) =>
       prev.map((item) =>
         String(item.id) === String(damage.id)
@@ -447,18 +427,12 @@ export function DamageReportsView() {
     );
     notifyBadgeSync();
 
-    // 3. Persist to backend database
     try {
-      const token = localStorage.getItem("token");
-      await axios.put(
-        `http://localhost:5001/api/admin/vehicle-damages/${damage.id}`,
-        {
-          kfz: damage.kfz,
-          damage_notes: damage.damage_notes || damage.description || "",
-          status: "repaired",
-        },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      await updateVehicleDamage(damage.id, {
+        kfz: damage.kfz,
+        damage_notes: damage.damage_notes || damage.description || "",
+        status: "repaired",
+      });
     } catch (err) {
       console.warn(
         "Backend update error (saved in local admin state):",
@@ -474,7 +448,9 @@ export function DamageReportsView() {
     if (e) e.stopPropagation();
     if (
       !window.confirm(
-        `Möchtest du die Schadensmeldung für ${damage.kfz || "dieses Fahrzeug"} wirklich dauerhaft löschen?`,
+        `Möchtest du die Schadensmeldung für ${
+          damage.kfz || "dieses Fahrzeug"
+        } wirklich dauerhaft löschen?`,
       )
     ) {
       return;
@@ -482,11 +458,7 @@ export function DamageReportsView() {
 
     setProcessingId(damage.id);
     try {
-      const token = localStorage.getItem("token");
-      await axios.delete(
-        `http://localhost:5001/api/admin/vehicle-damages/${damage.id}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      await deleteVehicleDamage(damage.id);
       setRepairedIds(removeStoredId(REPAIRED_STORAGE_KEY, damage.id));
       setDamages((prev) =>
         prev.filter((item) => String(item.id) !== String(damage.id)),
@@ -504,27 +476,22 @@ export function DamageReportsView() {
   const handleDeleteChecklistFailure = async (item) => {
     if (
       !window.confirm(
-        `Möchtest du diesen Mängel-Eintrag für ${item.kfz || "dieses Fahrzeug"} wirklich löschen?`,
+        `Möchtest du diesen Mängel-Eintrag für ${
+          item.kfz || "dieses Fahrzeug"
+        } wirklich löschen?`,
       )
     ) {
       return;
     }
 
     try {
-      const token = localStorage.getItem("token");
       if (item._source === "vehicle_inspections") {
-        await axios.delete(
-          `http://localhost:5001/api/admin/vehicle-damages/${item.id}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
+        await deleteVehicleDamage(item.id);
         setVehicleInspections((prev) =>
           prev.filter((v) => String(v.id) !== String(item.id)),
         );
       } else {
-        await axios.delete(
-          `http://localhost:5001/api/admin/shifts/${item.id}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
+        await deleteAdminShift(item.id, item.role_played || item.role);
         setShifts((prev) =>
           prev.filter((s) => String(s.id) !== String(item.id)),
         );
@@ -563,7 +530,6 @@ export function DamageReportsView() {
 
   return (
     <div className="space-y-6 text-white">
-      {/* Gemeldete Fahrzeugschäden Section */}
       <div className="bg-slate-800 border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700 pb-4">
           <div className="flex items-center gap-3">
@@ -628,7 +594,6 @@ export function DamageReportsView() {
                   }`}
                 >
                   <div className="space-y-3">
-                    {/* Top Row: KFZ + Status + Admin Actions */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="px-2.5 py-1 bg-blue-500/15 border border-blue-500/30 rounded-lg font-extrabold text-blue-400 text-xs tracking-wide flex items-center gap-1.5">
@@ -638,7 +603,6 @@ export function DamageReportsView() {
                         {getStatusBadge(effectiveStatus)}
                       </div>
 
-                      {/* Admin Quick Repair (Green Check), Edit & Delete Controls */}
                       <div className="flex items-center gap-1 shrink-0">
                         {!isRepaired && (
                           <button
@@ -671,7 +635,6 @@ export function DamageReportsView() {
                       </div>
                     </div>
 
-                    {/* Damage Description */}
                     <p className="text-xs text-slate-300 bg-slate-950/90 p-3 rounded-xl border border-slate-800 leading-relaxed">
                       {d.damage_notes ||
                         d.description ||
@@ -679,7 +642,6 @@ export function DamageReportsView() {
                     </p>
                   </div>
 
-                  {/* Bottom Row: Photo Button + Metadata */}
                   <div className="pt-2.5 space-y-3 border-t border-slate-800/80">
                     {photoUrl ? (
                       <button
@@ -717,7 +679,6 @@ export function DamageReportsView() {
         </div>
       </div>
 
-      {/* Fehlgeschlagene Fahrzeugkontrollen Section (Strictly Filtered) */}
       <div className="bg-slate-800 border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700 pb-4">
           <div className="flex items-center gap-3">
@@ -813,7 +774,6 @@ export function DamageReportsView() {
         </div>
       </div>
 
-      {/* Edit Damage Modal */}
       {editingDamage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
@@ -901,7 +861,6 @@ export function DamageReportsView() {
         </div>
       )}
 
-      {/* Photo Preview Modal */}
       {activePhotoModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl p-4 max-w-2xl w-full shadow-2xl space-y-4">
