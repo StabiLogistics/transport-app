@@ -21,21 +21,31 @@ ios/
 # OS Files
 .DS_Store
 Thumbs.db
-# IDE / AI Assistant folders
-agentrules/
-.agentrules/
-autoeomplete/
-autocomplete/
+
+
 .cursor/
 .windsurf/
 
+<<<<<<< HEAD:.gitignore
+=======
+
+
+# AI / Editor generated folders
+**/agentrules/
+**/.agentrules/
+**/autoeomplete/
+**/autocomplete/
+>>>>>>> 957f69b4bb46e1d6775f0182cfc05895a8b93440:server/.gitignore
 # Editor / AI folders
 **/agentrules/
 **/.agentrules/
 **/autoeomplete/
 **/autocomplete/
+<<<<<<< HEAD:.gitignore
 
 # ServiceNow extension generated files
 jsconfig.json
 **/agentrules/
 **/autoeomplete/
+=======
+>>>>>>> 957f69b4bb46e1d6775f0182cfc05895a8b93440:server/.gitignore
