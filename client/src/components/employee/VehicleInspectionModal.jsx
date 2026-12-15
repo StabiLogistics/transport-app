@@ -1,12 +1,14 @@
 import React, { useState } from "react";
 import {
   CheckCircle2,
+  XCircle,
   AlertTriangle,
   Camera,
   ShieldCheck,
   X,
+  Trash2,
 } from "lucide-react";
-import { supabase } from "../../supabaseClient";
+import { uploadDamagePhoto } from "../../api/employeeApi";
 
 export default function VehicleInspectionModal({
   isOpen,
@@ -24,6 +26,7 @@ export default function VehicleInspectionModal({
   });
 
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
 
@@ -34,37 +37,40 @@ export default function VehicleInspectionModal({
   };
 
   const handleFileChange = (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (file) {
       setPhotoFile(file);
       setPhotoPreview(URL.createObjectURL(file));
+      setUploadError("");
     }
   };
 
+  const handleClearPhoto = () => {
+    setPhotoFile(null);
+    setPhotoPreview(null);
+  };
+
   const handleSubmit = async () => {
+    setUploadError("");
+
+    if (checklist.has_damage && !checklist.damage_notes.trim()) {
+      setUploadError("Bitte eine kurze Schadensbeschreibung eingeben.");
+      return;
+    }
+
     setUploading(true);
     let damage_photo_url = null;
 
     try {
       if (checklist.has_damage && photoFile) {
-        const fileExt = photoFile.name.split(".").pop();
-        const safeKfz = (kfz || "vehicle").replace(/[^a-zA-Z0-9]/g, "_");
-        const fileName = `damage_${Date.now()}_${safeKfz}.${fileExt}`;
+        const formData = new FormData();
+        formData.append("damage_photo", photoFile);
 
-        const { error: uploadError } = await supabase.storage
-          .from("damages")
-          .upload(fileName, photoFile, {
-            cacheControl: "3600",
-            upsert: false,
-          });
-
-        if (uploadError) throw uploadError;
-
-        const { data: urlData } = supabase.storage
-          .from("damages")
-          .getPublicUrl(fileName);
-
-        damage_photo_url = urlData.publicUrl;
+        const uploadRes = await uploadDamagePhoto(formData);
+        if (!uploadRes?.success) {
+          throw new Error(uploadRes?.error || "Foto-Upload fehlgeschlagen.");
+        }
+        damage_photo_url = uploadRes.photo_url;
       }
 
       onComplete({
@@ -75,155 +81,225 @@ export default function VehicleInspectionModal({
       onClose();
     } catch (err) {
       console.error("Error saving vehicle inspection:", err);
-      alert(
-        "Failed to upload damage photo or save inspection. Please try again.",
+      setUploadError(
+        err.response?.data?.error ||
+          err.message ||
+          "Fehler beim Hochladen des Fotos. Bitte erneut versuchen.",
       );
     } finally {
       setUploading(false);
     }
   };
 
+  const inspectionItems = [
+    { id: "tires_ok", label: "Reifen / Druck", sub: "Tires" },
+    { id: "lights_ok", label: "Lichter & Blinker", sub: "Lights" },
+    { id: "fluids_ok", label: "Öl / Flüssigkeiten", sub: "Fluids" },
+    { id: "cleanliness_ok", label: "Fahrzeug Sauber", sub: "Cleanliness" },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-6 text-white">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-teal-500/10 text-teal-400 rounded-xl border border-teal-500/20">
-              <ShieldCheck size={22} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
+      <div className="bg-slate-900 border-2 border-slate-600 rounded-2xl w-full max-w-xl p-5 sm:p-7 shadow-2xl space-y-6 text-white my-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-teal-500/20 text-teal-300 rounded-xl border-2 border-teal-500/40 shrink-0">
+              <ShieldCheck size={26} />
             </div>
             <div>
-              <h3 className="text-lg font-bold">
-                Fahrzeug-Check (Pre-Shift Inspection)
+              <h3 className="text-xl font-extrabold text-white">
+                Fahrzeug-Check
               </h3>
-              <p className="text-xs text-slate-400">
-                Vehicle KFZ:{" "}
-                <span className="font-semibold text-teal-300">
+              <p className="text-sm text-slate-300 mt-0.5">
+                Fahrzeug KFZ:{" "}
+                <span className="font-extrabold text-teal-300 uppercase">
                   {kfz || "N/A"}
                 </span>
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+            aria-label="Schließen"
+            className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl border border-slate-600 cursor-pointer"
           >
-            <X size={20} />
+            <X size={22} />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            { id: "tires_ok", label: "Reifen / Druck (Tires)" },
-            { id: "lights_ok", label: "Lichter & Blinker (Lights)" },
-            { id: "fluids_ok", label: "Öl / Flüssigkeiten (Fluids)" },
-            { id: "cleanliness_ok", label: "Fahrzeug Sauber (Clean)" },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleToggle(item.id)}
-              className={`p-3 rounded-xl border flex items-center justify-between text-xs font-semibold transition cursor-pointer ${
-                checklist[item.id]
-                  ? "bg-slate-800 border-teal-500/50 text-teal-300"
-                  : "bg-red-500/10 border-red-500/40 text-red-400"
+        {/* Checklist Grid */}
+        <div className="space-y-2.5">
+          <p className="text-xs uppercase tracking-wider font-extrabold text-slate-400">
+            1. Zustand prüfen (Tippen zum Umschalten)
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {inspectionItems.map((item) => {
+              const isOk = checklist[item.id];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleToggle(item.id)}
+                  className={`p-4 rounded-xl border-2 flex items-center justify-between text-left transition cursor-pointer min-h-[64px] ${
+                    isOk
+                      ? "bg-emerald-950/50 border-emerald-500 text-white shadow-md"
+                      : "bg-red-950/70 border-red-500 text-red-100 shadow-md"
+                  }`}
+                >
+                  <div>
+                    <span className="block text-base font-extrabold">
+                      {item.label}
+                    </span>
+                    <span
+                      className={`text-xs font-bold ${
+                        isOk ? "text-emerald-300" : "text-red-300"
+                      }`}
+                    >
+                      {isOk ? "OK" : "Mangel festgestellt"}
+                    </span>
+                  </div>
+                  {isOk ? (
+                    <CheckCircle2
+                      size={26}
+                      className="text-emerald-400 shrink-0"
+                    />
+                  ) : (
+                    <XCircle size={26} className="text-red-400 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* New Damage Toggle */}
+        <div className="border-t-2 border-slate-800 pt-4">
+          <button
+            type="button"
+            onClick={() =>
+              setChecklist((prev) => ({
+                ...prev,
+                has_damage: !prev.has_damage,
+              }))
+            }
+            className={`w-full flex items-center justify-between p-4 rounded-xl border-2 transition cursor-pointer ${
+              checklist.has_damage
+                ? "bg-amber-950/70 border-amber-400 text-amber-100"
+                : "bg-slate-950 border-slate-600 text-slate-200 hover:border-slate-500"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <AlertTriangle
+                size={24}
+                className={
+                  checklist.has_damage ? "text-amber-400" : "text-slate-400"
+                }
+              />
+              <div className="text-left">
+                <span className="block text-base font-extrabold">
+                  Neuer Schaden vorhanden?
+                </span>
+                <span className="text-xs text-slate-300 font-medium">
+                  {checklist.has_damage
+                    ? "Ja — bitte Schaden unten beschreiben"
+                    : "Nein — kein neuer Schaden"}
+                </span>
+              </div>
+            </div>
+            <span
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase ${
+                checklist.has_damage
+                  ? "bg-amber-400 text-slate-950"
+                  : "bg-slate-800 text-slate-300"
               }`}
             >
-              <span>{item.label}</span>
-              <CheckCircle2
-                size={16}
-                className={
-                  checklist[item.id]
-                    ? "text-teal-400"
-                    : "text-red-400 opacity-40"
-                }
-              />
-            </button>
-          ))}
+              {checklist.has_damage ? "JA" : "NEIN"}
+            </span>
+          </button>
         </div>
 
-        <div className="border-t border-slate-800 pt-4">
-          <label className="flex items-center gap-3 cursor-pointer bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-            <input
-              type="checkbox"
-              checked={checklist.has_damage}
-              onChange={(e) =>
-                setChecklist({ ...checklist, has_damage: e.target.checked })
-              }
-              className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
-            />
-            <div className="flex items-center gap-2">
-              <AlertTriangle
-                size={18}
-                className={
-                  checklist.has_damage ? "text-amber-400" : "text-slate-500"
-                }
-              />
-              <span className="text-sm font-medium">
-                Neuer Schaden vorhanden? (New Damage Found?)
-              </span>
-            </div>
-          </label>
-        </div>
-
+        {/* Damage Details & Photo */}
         {checklist.has_damage && (
-          <div className="space-y-3 bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl">
+          <div className="space-y-4 bg-slate-950 border-2 border-amber-500/80 p-4 sm:p-5 rounded-2xl">
             <div>
-              <label className="block text-xs text-amber-300 font-medium mb-1">
-                Schadensbeschreibung (Damage Notes)
+              <label className="block text-sm text-amber-300 font-extrabold mb-2">
+                Schadensbeschreibung *
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 value={checklist.damage_notes}
                 onChange={(e) =>
                   setChecklist({ ...checklist, damage_notes: e.target.value })
                 }
                 placeholder="z.B. Kratzer vorne rechts, Delle Fahrertür..."
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-white focus:border-amber-500 outline-none"
+                className="w-full bg-slate-900 border-2 border-slate-600 rounded-xl p-3.5 text-base font-semibold text-white placeholder-slate-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/40 outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-amber-300 font-medium mb-1">
-                Foto hochladen (Attach Photo)
+              <label className="block text-sm text-amber-300 font-extrabold mb-2">
+                Foto aufnehmen / hochladen
               </label>
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs font-medium cursor-pointer text-slate-200">
-                  <Camera size={16} className="text-amber-400" />
-                  Foto aufnehmen / Wählen
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2.5 px-4 py-3.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-sm font-extrabold cursor-pointer shadow-md transition">
+                  <Camera size={20} />
+                  <span>Foto aufnehmen / Wählen</span>
                   <input
                     type="file"
                     accept="image/*"
+                    capture="environment"
                     onChange={handleFileChange}
                     className="hidden"
                   />
                 </label>
+
                 {photoPreview && (
-                  <img
-                    src={photoPreview}
-                    alt="Damage Preview"
-                    className="w-10 h-10 object-cover rounded-lg border border-amber-400"
-                  />
+                  <div className="relative inline-flex items-center">
+                    <img
+                      src={photoPreview}
+                      alt="Damage Preview"
+                      className="w-16 h-16 object-cover rounded-xl border-2 border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleClearPhoto}
+                      aria-label="Foto entfernen"
+                      className="ml-2 p-2 bg-red-950 border border-red-500 text-red-300 hover:text-white rounded-xl cursor-pointer"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-3 pt-2">
+        {uploadError && (
+          <div className="p-3.5 bg-red-950/90 border-2 border-red-500 text-red-200 rounded-xl text-sm font-bold flex items-center gap-2.5">
+            <AlertTriangle size={20} className="text-red-400 shrink-0" />
+            <span>{uploadError}</span>
+          </div>
+        )}
+
+        {/* Action Buttons */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+            className="w-full py-3.5 px-4 bg-slate-800 hover:bg-slate-700 border-2 border-slate-600 text-slate-200 hover:text-white text-base font-extrabold rounded-xl transition cursor-pointer"
           >
-            Abbrechen (Cancel)
+            Abbrechen
           </button>
           <button
             type="button"
             disabled={uploading}
             onClick={handleSubmit}
-            className="px-5 py-2.5 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs rounded-xl shadow-lg transition disabled:opacity-50 cursor-pointer"
+            className="w-full py-3.5 px-5 bg-teal-400 hover:bg-teal-300 text-slate-950 font-extrabold text-base rounded-xl shadow-lg transition disabled:opacity-50 cursor-pointer"
           >
-            {uploading ? "Speichern..." : "Check Bestätigen (Confirm Check)"}
+            {uploading ? "Wird gespeichert..." : "Check Bestätigen"}
           </button>
         </div>
       </div>
