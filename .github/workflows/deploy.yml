@@ -30,36 +30,3 @@ jobs:
             npm run build
             pm2 restart all
           EOF
-
-name: Deploy to Strato VPS
-
-on:
-  push:
-    branches: [main]
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up SSH Key
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
-
-      - name: Add remote host to known_hosts
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -H 217.154.147.104 >> ~/.ssh/known_hosts
-
-      - name: Deploy to Server
-        run: |
-          ssh deployer@217.154.147.104 << 'EOF'
-            cd /home/deployer/transport-app
-            git pull origin main
-            npm install
-            npm run build
-            pm2 restart all
-          EOF
