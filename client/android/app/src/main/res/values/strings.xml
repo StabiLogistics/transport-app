@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">STABI Fahrer-Portal</string>
+    <string name="title_activity_main">STABI Fahrer-Portal</string>
+    <string name="package_name">de.stabi.driverportal</string>
+    <string name="custom_url_scheme">de.stabi.driverportal</string>
+</resources>
