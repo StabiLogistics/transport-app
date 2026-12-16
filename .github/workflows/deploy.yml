@@ -24,9 +24,16 @@ jobs:
       - name: Deploy to Server
         run: |
           ssh deployer@217.154.147.104 << 'EOF'
+            set -e
             cd /var/www/transport-app
-            git pull origin main
+            git fetch origin main
+            git reset --hard origin/main
+
+            cd /var/www/transport-app/client
             npm install
             npm run build
+
+            cd /var/www/transport-app/server
+            npm install --production
             pm2 restart all
           EOF
