@@ -456,16 +456,16 @@ export default function UnifiedEmployeeDashboard({ user }) {
     ? "bg-blue-700 hover:bg-blue-600 border-blue-900 text-white"
     : "bg-teal-700 hover:bg-teal-600 border-teal-900 text-white";
   const activeFocusRingClass = isDriver
-    ? "focus:border-blue-700 focus:ring-4 focus:ring-blue-600/25"
-    : "focus:border-teal-700 focus:ring-4 focus:ring-teal-600/25";
+    ? "focus:border-blue-700 focus:ring-2 focus:ring-blue-600/25"
+    : "focus:border-teal-700 focus:ring-2 focus:ring-teal-600/25";
 
-  // High-Brightness All-Weather Form Styling (Anti-Glare Daylight + Night Cabin)
-  const inputClassName = `w-full bg-white border-2 border-slate-500 rounded-xl px-4 py-4 text-lg font-extrabold text-slate-950 placeholder-slate-400 shadow-sm outline-none transition [color-scheme:light] ${activeFocusRingClass}`;
+  // Compact High-Brightness All-Weather Form Styling (Balanced for Web + Tablet)
+  const inputClassName = `w-full bg-white border-2 border-slate-400 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-bold text-slate-950 placeholder-slate-400 shadow-sm outline-none transition [color-scheme:light] ${activeFocusRingClass}`;
   const labelClassName =
-    "block text-sm sm:text-base font-extrabold text-slate-900 mb-2 tracking-wide";
+    "block text-xs sm:text-sm font-extrabold text-slate-900 mb-1.5";
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 bg-slate-950 min-h-screen text-white relative">
+    <div className="p-4 sm:p-6 space-y-5 bg-slate-950 min-h-screen text-white relative">
       <RolePromptModal
         isOpen={rolePromptOpen}
         onSelectRole={(role) => {
@@ -489,16 +489,16 @@ export default function UnifiedEmployeeDashboard({ user }) {
       />
 
       {showBanner && unreadNotificationsCount > 0 && (
-        <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl text-slate-950">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="p-2.5 bg-amber-400 text-slate-950 rounded-xl shrink-0 border border-amber-600">
-              <Bell size={22} />
+        <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-slate-950">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="p-2 bg-amber-400 text-slate-950 rounded-xl shrink-0 border border-amber-600">
+              <Bell size={18} />
             </div>
             <div>
-              <span className="font-extrabold text-base text-slate-950 block">
+              <span className="font-extrabold text-sm text-slate-950 block">
                 Neue Admin-Änderung / Meldung ({unreadNotificationsCount})
               </span>
-              <span className="text-sm font-semibold text-slate-800 leading-snug">
+              <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">
                 {adminNotifications.find((n) => !n.is_read)?.message ||
                   "Ein Administrator hat deine Schichtzeiten, Daten oder Urlaubs-/Krankmeldungsdaten aktualisiert."}
               </span>
@@ -507,49 +507,49 @@ export default function UnifiedEmployeeDashboard({ user }) {
           <div className="flex items-center gap-2 self-end sm:self-center">
             <button
               onClick={handleOpenNotifications}
-              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold rounded-xl border border-amber-700 transition cursor-pointer"
+              className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-extrabold rounded-xl border border-amber-700 transition cursor-pointer"
             >
               Details ansehen
             </button>
             <button
               onClick={() => setShowBanner(false)}
-              className="p-2.5 bg-amber-200 text-slate-900 hover:bg-amber-300 rounded-xl transition cursor-pointer"
+              className="p-2 bg-amber-200 text-slate-900 hover:bg-amber-300 rounded-xl transition cursor-pointer"
               aria-label="Hinweis schließen"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
           </div>
         </div>
       )}
 
       {/* Header */}
-      <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-b-2 border-slate-800 pb-5">
+      <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold flex items-center gap-3 text-white">
+          <h1 className="text-2xl font-extrabold flex items-center gap-2.5 text-white">
             {isDriver ? (
-              <Truck className="text-blue-400" size={30} />
+              <Truck className="text-blue-400" size={26} />
             ) : (
-              <Users className="text-teal-400" size={30} />
+              <Users className="text-teal-400" size={26} />
             )}
             Employee Dashboard
           </h1>
-          <p className="text-sm text-slate-300 mt-1">
+          <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
             Angemeldet als:{" "}
             <span className="text-white font-bold">{user?.name}</span>
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap w-full xl:w-auto">
-          <div className="flex items-center bg-slate-900 p-1.5 rounded-xl border-2 border-slate-700">
-            <span className="text-sm text-slate-300 px-3 font-bold">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap w-full xl:w-auto">
+          <div className="flex items-center bg-slate-900 p-1 rounded-xl border border-slate-700">
+            <span className="text-xs text-slate-300 px-2.5 font-bold">
               Rolle:
             </span>
             <button
               type="button"
               onClick={() => handleRoleChange("driver")}
-              className={`px-4 py-2 rounded-lg text-sm font-extrabold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 isDriver
-                  ? "bg-blue-600 text-white shadow-md"
+                  ? "bg-blue-600 text-white shadow"
                   : "text-slate-300 hover:text-white"
               }`}
             >
@@ -558,9 +558,9 @@ export default function UnifiedEmployeeDashboard({ user }) {
             <button
               type="button"
               onClick={() => handleRoleChange("codriver")}
-              className={`px-4 py-2 rounded-lg text-sm font-extrabold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition cursor-pointer ${
                 !isDriver
-                  ? "bg-teal-600 text-white shadow-md"
+                  ? "bg-teal-600 text-white shadow"
                   : "text-slate-300 hover:text-white"
               }`}
             >
@@ -570,19 +570,19 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
           <button
             onClick={() => setShowWeeklyModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-950 hover:bg-emerald-900 border-2 border-emerald-500 text-emerald-200 rounded-xl text-sm font-bold transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-950 hover:bg-emerald-900 border border-emerald-500 text-emerald-200 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
           >
-            <Send size={17} /> Wochenbericht (Mo-Fr)
+            <Send size={15} /> Wochenbericht (Mo-Fr)
           </button>
 
           <button
             onClick={handleOpenNotifications}
-            className="relative flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 border-2 border-slate-600 text-white rounded-xl text-sm font-bold transition cursor-pointer"
+            className="relative flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-600 text-white rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
           >
-            <Bell size={17} className="text-amber-400" />
+            <Bell size={15} className="text-amber-400" />
             <span>Meldungen</span>
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-extrabold w-6 h-6 rounded-full flex items-center justify-center shadow-lg">
+              <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[11px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center shadow">
                 {unreadNotificationsCount}
               </span>
             )}
@@ -590,105 +590,105 @@ export default function UnifiedEmployeeDashboard({ user }) {
 
           <button
             onClick={() => setShowHistoryModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-950 hover:bg-blue-900 border-2 border-blue-500 text-blue-200 rounded-xl text-sm font-bold transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-950 hover:bg-blue-900 border border-blue-500 text-blue-200 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer"
           >
-            <FileText size={17} /> Historie
+            <FileText size={15} /> Historie
           </button>
 
           <button
             onClick={() => setShowPasswordModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 border-2 border-slate-600 rounded-xl text-sm font-bold text-white transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-600 rounded-xl text-xs sm:text-sm font-bold text-white transition cursor-pointer"
           >
-            <KeyRound size={17} className="text-blue-400" /> Passwort
+            <KeyRound size={15} className="text-blue-400" /> Passwort
           </button>
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border-2 border-slate-700 rounded-2xl p-4 sm:p-5 shadow-md flex flex-col justify-between">
-          <span className="text-sm text-slate-200 font-bold flex items-center gap-2">
-            <CalendarCheck size={18} className="text-amber-400" /> Resturlaub
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs sm:text-sm text-slate-200 font-bold flex items-center gap-1.5">
+            <CalendarCheck size={16} className="text-amber-400" /> Resturlaub
           </span>
-          <div className="mt-2">
-            <span className="text-3xl font-extrabold text-amber-300">
+          <div className="mt-1.5">
+            <span className="text-2xl font-extrabold text-amber-300">
               {stats.remainingHolidays}
             </span>
-            <span className="text-sm text-slate-300 font-semibold ml-1.5">
+            <span className="text-xs sm:text-sm text-slate-300 font-semibold ml-1.5">
               / {stats.annualAllowance} Tage
             </span>
           </div>
         </div>
 
-        <div className="bg-slate-900 border-2 border-slate-700 rounded-2xl p-4 sm:p-5 shadow-md flex flex-col justify-between">
-          <span className="text-sm text-slate-200 font-bold flex items-center gap-2">
-            <Briefcase size={18} className="text-blue-400" /> Genommener Urlaub
+        <div className="bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs sm:text-sm text-slate-200 font-bold flex items-center gap-1.5">
+            <Briefcase size={16} className="text-blue-400" /> Genommener Urlaub
           </span>
-          <div className="mt-2">
-            <span className="text-3xl font-extrabold text-blue-300">
+          <div className="mt-1.5">
+            <span className="text-2xl font-extrabold text-blue-300">
               {stats.takenYearlyHolidays}
             </span>
-            <span className="text-sm text-slate-300 font-semibold ml-1.5">
+            <span className="text-xs sm:text-sm text-slate-300 font-semibold ml-1.5">
               Tage
             </span>
           </div>
         </div>
 
-        <div className="bg-slate-900 border-2 border-slate-700 rounded-2xl p-4 sm:p-5 shadow-md flex flex-col justify-between">
-          <span className="text-sm text-slate-200 font-bold flex items-center gap-2">
-            <Clock size={18} className="text-emerald-400" /> Schichten (Monat)
+        <div className="bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs sm:text-sm text-slate-200 font-bold flex items-center gap-1.5">
+            <Clock size={16} className="text-emerald-400" /> Schichten (Monat)
           </span>
-          <div className="mt-2">
-            <span className="text-3xl font-extrabold text-emerald-300">
+          <div className="mt-1.5">
+            <span className="text-2xl font-extrabold text-emerald-300">
               {stats.shiftsThisMonth}
             </span>
-            <span className="text-sm text-slate-300 font-semibold ml-1.5">
+            <span className="text-xs sm:text-sm text-slate-300 font-semibold ml-1.5">
               ({stats.shiftsThisYear} dies Jahr)
             </span>
           </div>
         </div>
 
-        <div className="bg-slate-900 border-2 border-slate-700 rounded-2xl p-4 sm:p-5 shadow-md flex flex-col justify-between">
-          <span className="text-sm text-slate-200 font-bold flex items-center gap-2">
-            <Truck size={18} className="text-teal-400" /> Touren Gesamt
+        <div className="bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow flex flex-col justify-between">
+          <span className="text-xs sm:text-sm text-slate-200 font-bold flex items-center gap-1.5">
+            <Truck size={16} className="text-teal-400" /> Touren Gesamt
           </span>
-          <div className="mt-2">
-            <span className="text-3xl font-extrabold text-teal-300">
+          <div className="mt-1.5">
+            <span className="text-2xl font-extrabold text-teal-300">
               {stats.totalTrips}
             </span>
-            <span className="text-sm text-slate-300 font-semibold ml-1.5">
+            <span className="text-xs sm:text-sm text-slate-300 font-semibold ml-1.5">
               Fahrten
             </span>
           </div>
         </div>
       </div>
 
-      {/* ALL-WEATHER HIGH-BRIGHTNESS SHIFT SUBMISSION FORM */}
-      <div className="bg-white text-slate-950 border-4 border-slate-300 rounded-3xl p-5 sm:p-8 shadow-2xl space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-slate-300 pb-5">
+      {/* COMPACT HIGH-BRIGHTNESS SHIFT SUBMISSION FORM */}
+      <div className="max-w-4xl mx-auto bg-white text-slate-950 border-2 border-slate-300 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 border border-amber-400 text-amber-950 text-xs font-extrabold mb-2">
-              <Sun size={14} className="text-amber-600" />
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-extrabold mb-1">
+              <Sun size={12} className="text-amber-600" />
               <span>All-Wetter Kontrast-Ansicht</span>
             </div>
-            <h3 className="text-2xl sm:text-3xl font-black text-slate-950">
+            <h3 className="text-xl sm:text-2xl font-black text-slate-950">
               {isDriver
                 ? "Fahrer Schichterfassung"
                 : "Beifahrer Schichterfassung"}
             </h3>
-            <p className="text-sm sm:text-base font-semibold text-slate-700 mt-0.5">
+            <p className="text-xs sm:text-sm font-semibold text-slate-600">
               Bitte alle Pflichtfelder für die aktuelle Fahrt ausfüllen
             </p>
           </div>
 
-          <div className="grid grid-cols-3 bg-slate-200 border-2 border-slate-400 p-1.5 rounded-2xl gap-1.5">
+          <div className="grid grid-cols-3 bg-slate-200 border border-slate-400 p-1 rounded-xl gap-1">
             <button
               type="button"
               onClick={() => handleShiftTypeChange("regulär")}
-              className={`px-4 py-3 rounded-xl text-sm sm:text-base font-black transition cursor-pointer ${
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${
                 shiftType === "regulär"
                   ? activeRoleBgClass
-                  : "text-slate-800 hover:bg-white/70"
+                  : "text-slate-800 hover:bg-white/80"
               }`}
             >
               Regulär
@@ -696,10 +696,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
             <button
               type="button"
               onClick={() => handleShiftTypeChange("urlaub")}
-              className={`px-4 py-3 rounded-xl text-sm sm:text-base font-black transition cursor-pointer ${
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${
                 shiftType === "urlaub"
-                  ? "bg-amber-400 border-2 border-amber-700 text-slate-950 shadow-md"
-                  : "text-slate-800 hover:bg-white/70"
+                  ? "bg-amber-400 border border-amber-700 text-slate-950 shadow-sm"
+                  : "text-slate-800 hover:bg-white/80"
               }`}
             >
               Urlaub
@@ -707,10 +707,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
             <button
               type="button"
               onClick={() => handleShiftTypeChange("krank")}
-              className={`px-4 py-3 rounded-xl text-sm sm:text-base font-black transition cursor-pointer ${
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-black transition cursor-pointer ${
                 shiftType === "krank"
-                  ? "bg-red-600 border-2 border-red-900 text-white shadow-md"
-                  : "text-slate-800 hover:bg-white/70"
+                  ? "bg-red-600 border border-red-900 text-white shadow-sm"
+                  : "text-slate-800 hover:bg-white/80"
               }`}
             >
               Krank
@@ -719,15 +719,15 @@ export default function UnifiedEmployeeDashboard({ user }) {
         </div>
 
         {shiftType !== "regulär" && (
-          <div className="p-4 bg-slate-100 rounded-2xl border-2 border-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="text-base text-slate-900 font-extrabold">
+          <div className="p-3 bg-slate-100 rounded-xl border border-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <span className="text-sm text-slate-900 font-extrabold">
               Zeitraum Modus:
             </span>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setDurationMode("single")}
-                className={`px-4 py-3 rounded-xl text-sm sm:text-base font-extrabold border-2 transition cursor-pointer ${
+                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-extrabold border transition cursor-pointer ${
                   durationMode === "single"
                     ? activeRoleBgClass
                     : "bg-white border-slate-400 text-slate-800 hover:bg-slate-200"
@@ -738,7 +738,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => setDurationMode("range")}
-                className={`px-4 py-3 rounded-xl text-sm sm:text-base font-extrabold border-2 transition cursor-pointer ${
+                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-extrabold border transition cursor-pointer ${
                   durationMode === "range"
                     ? activeRoleBgClass
                     : "bg-white border-slate-400 text-slate-800 hover:bg-slate-200"
@@ -751,27 +751,27 @@ export default function UnifiedEmployeeDashboard({ user }) {
         )}
 
         {error && (
-          <div className="p-4 bg-red-100 border-2 border-red-600 text-red-950 rounded-2xl text-base font-extrabold flex items-center gap-3">
-            <AlertTriangle size={24} className="text-red-700 shrink-0" />
+          <div className="p-3.5 bg-red-100 border-2 border-red-600 text-red-950 rounded-xl text-sm font-extrabold flex items-center gap-2.5">
+            <AlertTriangle size={20} className="text-red-700 shrink-0" />
             <span>{error}</span>
           </div>
         )}
         {successMessage && (
-          <div className="p-4 bg-emerald-100 border-2 border-emerald-600 text-emerald-950 rounded-2xl text-base font-extrabold flex items-center gap-3">
-            <CheckCircle2 size={24} className="text-emerald-700 shrink-0" />
+          <div className="p-3.5 bg-emerald-100 border-2 border-emerald-600 text-emerald-950 rounded-xl text-sm font-extrabold flex items-center gap-2.5">
+            <CheckCircle2 size={20} className="text-emerald-700 shrink-0" />
             <span>{successMessage}</span>
           </div>
         )}
 
-        <form onSubmit={handlePreSubmit} className="space-y-6">
+        <form onSubmit={handlePreSubmit} className="space-y-4">
           {shiftType === "regulär" ? (
             <>
               {/* Section 1: Date & Shift Times */}
-              <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-4 sm:p-6 space-y-4">
-                <h4 className="text-sm uppercase tracking-wider font-black text-slate-800 border-b border-slate-300 pb-2">
+              <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 space-y-3">
+                <h4 className="text-xs uppercase tracking-wider font-black text-slate-700 border-b border-slate-300 pb-1.5">
                   1. Datum & Arbeitszeit
                 </h4>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   <div>
                     <label className={labelClassName}>Datum *</label>
                     <input
@@ -809,11 +809,11 @@ export default function UnifiedEmployeeDashboard({ user }) {
               </div>
 
               {/* Section 2: Route & Vehicle */}
-              <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-4 sm:p-6 space-y-4">
-                <h4 className="text-sm uppercase tracking-wider font-black text-slate-800 border-b border-slate-300 pb-2">
+              <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 space-y-3">
+                <h4 className="text-xs uppercase tracking-wider font-black text-slate-700 border-b border-slate-300 pb-1.5">
                   2. Strecke & Fahrzeug
                 </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <div>
                     <label className={labelClassName}>
                       Tour (Städte werden automatisch großgeschrieben) *
@@ -843,7 +843,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                 </div>
 
                 {isDriver && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 pt-1">
                     <div>
                       <label className={labelClassName}>Abfahrt KM *</label>
                       <input
@@ -874,7 +874,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                       <label className={labelClassName}>
                         Gefahrene KM (Auto)
                       </label>
-                      <div className="w-full bg-blue-100 border-2 border-blue-700 rounded-xl px-4 py-4 text-lg text-blue-950 font-black select-none">
+                      <div className="w-full bg-blue-100 border-2 border-blue-700 rounded-xl px-3.5 py-2.5 text-sm sm:text-base text-blue-950 font-black select-none">
                         {droveKm} km
                       </div>
                     </div>
@@ -883,21 +883,21 @@ export default function UnifiedEmployeeDashboard({ user }) {
               </div>
 
               {/* Section 3: Fuel Log */}
-              <div className="bg-amber-50 border-2 border-amber-400 p-4 sm:p-6 rounded-2xl space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <span className="text-base sm:text-lg text-slate-950 font-black flex items-center gap-2">
-                    <Fuel size={22} className="text-amber-700 shrink-0" />
+              <div className="bg-amber-50 border-2 border-amber-400 p-3.5 sm:p-4 rounded-xl space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <span className="text-sm sm:text-base text-slate-950 font-black flex items-center gap-2">
+                    <Fuel size={18} className="text-amber-700 shrink-0" />
                     Wurde auf dieser Schicht getankt? (
                     {isDriver ? "Fahrer" : "Beifahrer"})
                   </span>
-                  <div className="grid grid-cols-2 gap-2.5 sm:w-60">
+                  <div className="grid grid-cols-2 gap-2 sm:w-48">
                     <button
                       type="button"
                       onClick={() => setDidRefuel(true)}
-                      className={`py-3 px-4 rounded-xl text-base font-black border-2 transition cursor-pointer ${
+                      className={`py-2 px-3 rounded-lg text-sm font-black border-2 transition cursor-pointer ${
                         didRefuel
-                          ? "bg-amber-400 border-amber-800 text-slate-950 shadow-md"
-                          : "bg-white border-slate-500 text-slate-800 hover:bg-slate-100"
+                          ? "bg-amber-400 border-amber-800 text-slate-950 shadow-sm"
+                          : "bg-white border-slate-400 text-slate-800 hover:bg-slate-100"
                       }`}
                     >
                       Ja
@@ -913,10 +913,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
                           fuel_cost: "",
                         }));
                       }}
-                      className={`py-3 px-4 rounded-xl text-base font-black border-2 transition cursor-pointer ${
+                      className={`py-2 px-3 rounded-lg text-sm font-black border-2 transition cursor-pointer ${
                         !didRefuel
-                          ? "bg-slate-800 border-slate-950 text-white shadow-md"
-                          : "bg-white border-slate-500 text-slate-800 hover:bg-slate-100"
+                          ? "bg-slate-800 border-slate-950 text-white shadow-sm"
+                          : "bg-white border-slate-400 text-slate-800 hover:bg-slate-100"
                       }`}
                     >
                       Nein
@@ -925,7 +925,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                 </div>
 
                 {didRefuel && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t-2 border-amber-300">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-amber-300">
                     <div>
                       <label className={labelClassName}>
                         Tanken KM-Stand <span className="text-red-700">*</span>
@@ -939,7 +939,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                         onChange={handleChange}
                         placeholder="12250"
                         required={didRefuel}
-                        className="w-full bg-white border-2 border-amber-700 rounded-xl px-4 py-4 text-lg font-extrabold text-slate-950 placeholder-slate-400 outline-none focus:border-amber-900 focus:ring-4 focus:ring-amber-500/30"
+                        className="w-full bg-white border-2 border-amber-700 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-bold text-slate-950 placeholder-slate-400 outline-none focus:border-amber-900 focus:ring-2 focus:ring-amber-500/30"
                       />
                     </div>
                     <div>
@@ -957,7 +957,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                         onChange={handleChange}
                         placeholder="45.50"
                         required={didRefuel}
-                        className="w-full bg-white border-2 border-amber-700 rounded-xl px-4 py-4 text-lg font-extrabold text-slate-950 placeholder-slate-400 outline-none focus:border-amber-900 focus:ring-4 focus:ring-amber-500/30"
+                        className="w-full bg-white border-2 border-amber-700 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-bold text-slate-950 placeholder-slate-400 outline-none focus:border-amber-900 focus:ring-2 focus:ring-amber-500/30"
                       />
                     </div>
                     <div>
@@ -974,14 +974,14 @@ export default function UnifiedEmployeeDashboard({ user }) {
                         onChange={handleChange}
                         placeholder="82.50"
                         required={didRefuel}
-                        className="w-full bg-white border-2 border-amber-700 rounded-xl px-4 py-4 text-lg font-extrabold text-slate-950 placeholder-slate-400 outline-none focus:border-amber-900 focus:ring-4 focus:ring-amber-500/30"
+                        className="w-full bg-white border-2 border-amber-700 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-bold text-slate-950 placeholder-slate-400 outline-none focus:border-amber-900 focus:ring-2 focus:ring-amber-500/30"
                       />
                     </div>
                     <div>
                       <label className={labelClassName}>
                         Preis / Liter (Auto)
                       </label>
-                      <div className="w-full bg-emerald-100 border-2 border-emerald-700 rounded-xl px-4 py-4 text-lg text-emerald-950 font-black select-none">
+                      <div className="w-full bg-emerald-100 border-2 border-emerald-700 rounded-xl px-3.5 py-2.5 text-sm sm:text-base text-emerald-950 font-black select-none">
                         {calculatedPricePerLiter > 0
                           ? `€ ${calculatedPricePerLiter.toFixed(3)} / L`
                           : "—"}
@@ -992,7 +992,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
               </div>
             </>
           ) : (
-            <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
                 <label className={labelClassName}>Startdatum *</label>
                 <input
@@ -1021,7 +1021,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
           )}
 
           {/* Section 4: Notes */}
-          <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-4 sm:p-6">
+          <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4">
             <label className={labelClassName}>Bemerkung (Optional)</label>
             <input
               type="text"
@@ -1036,7 +1036,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
           <button
             type="submit"
             disabled={loading}
-            className={`w-full py-5 px-6 border-2 font-black text-lg sm:text-xl tracking-wide rounded-2xl shadow-xl transition cursor-pointer disabled:opacity-50 ${activeRoleBgClass}`}
+            className={`w-full py-3.5 px-5 border-2 font-black text-base tracking-wide rounded-xl shadow-lg transition cursor-pointer disabled:opacity-50 ${activeRoleBgClass}`}
           >
             {loading
               ? "Wird gespeichert..."
