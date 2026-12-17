@@ -243,6 +243,9 @@ export default function AdminDashboard({ onLogout }) {
   const [modalWeekOffset, setModalWeekOffset] = useState(0);
   const [modalRoleFilter, setModalRoleFilter] = useState("all");
 
+  // NEW: Table period filter ("upcoming" shows current month + all future weeks)
+  const [tableRangeFilter, setTableRangeFilter] = useState("upcoming");
+
   const [editingShift, setEditingShift] = useState(null);
   const [editFormData, setEditFormData] = useState({});
   const [showDrivenModal, setShowDrivenModal] = useState(false);
@@ -251,6 +254,8 @@ export default function AdminDashboard({ onLogout }) {
   const currentYearMonthFuel = `${new Date().getFullYear()}-${String(
     new Date().getMonth() + 1,
   ).padStart(2, "0")}`;
+
+  const currentMonthStartYMD = `${currentYearMonthFuel}-01`;
 
   const currentMonthFuel = allUnifiedShifts
     .filter(
@@ -519,13 +524,28 @@ export default function AdminDashboard({ onLogout }) {
     };
   }, [modalWeekOffset]);
 
-  const currentMonthWeeklyGroups = useMemo(() => {
-    const currentMonthShifts = allUnifiedShifts.filter((s) => {
+  // Updated: Supports "upcoming" (current month + future weeks), "all", and "currentMonth"
+  const displayedWeeklyGroups = useMemo(() => {
+    const filteredShifts = allUnifiedShifts.filter((s) => {
       if (!s.date || isFreeEntry(s)) return false;
-      return toCleanDate(s.date).startsWith(currentYearMonthFuel);
+      const cleanDate = toCleanDate(s.date);
+      if (!cleanDate) return false;
+
+      if (tableRangeFilter === "all") return true;
+      if (tableRangeFilter === "currentMonth") {
+        return cleanDate.startsWith(currentYearMonthFuel);
+      }
+      // "upcoming": current month + all future dates (2027+)
+      return cleanDate >= currentMonthStartYMD;
     });
-    return groupByEmployeeWeek(currentMonthShifts);
-  }, [allUnifiedShifts, currentYearMonthFuel]);
+
+    return groupByEmployeeWeek(filteredShifts);
+  }, [
+    allUnifiedShifts,
+    tableRangeFilter,
+    currentYearMonthFuel,
+    currentMonthStartYMD,
+  ]);
 
   const currentMonthLabel = useMemo(() => {
     const now = new Date();
@@ -536,7 +556,13 @@ export default function AdminDashboard({ onLogout }) {
     return `${monthStr} 01-${lastDay} ${year}`;
   }, []);
 
-  const currentMonthTotalShiftsCount = currentMonthWeeklyGroups.reduce(
+  const tableHeaderLabel = useMemo(() => {
+    if (tableRangeFilter === "all") return "Alle Zeiträume";
+    if (tableRangeFilter === "currentMonth") return currentMonthLabel;
+    return `${currentMonthLabel} + Zukunft`;
+  }, [tableRangeFilter, currentMonthLabel]);
+
+  const displayedTotalShiftsCount = displayedWeeklyGroups.reduce(
     (sum, g) => sum + g.items.length,
     0,
   );
@@ -739,10 +765,10 @@ export default function AdminDashboard({ onLogout }) {
             >
               <div>
                 <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider group-hover:text-teal-400 transition">
-                  Einträge (Monat)
+                  Einträge (Ansicht)
                 </p>
                 <h3 className="text-2xl font-extrabold text-white mt-1">
-                  {currentMonthTotalShiftsCount}
+                  {displayedTotalShiftsCount}
                 </h3>
               </div>
               <div className="w-12 h-12 flex items-center justify-center bg-teal-500/10 text-teal-400 rounded-full border border-teal-500/20 shadow-inner group-hover:scale-105 transition">
@@ -759,17 +785,39 @@ export default function AdminDashboard({ onLogout }) {
 
           {/* Weekly Grouped Employee Table */}
           <div className="bg-slate-800 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="flex border-b border-slate-700 bg-slate-800/90 items-center justify-between px-6 py-4">
+            <div className="flex flex-col sm:flex-row border-b border-slate-700 bg-slate-800/90 sm:items-center justify-between gap-3 px-6 py-4">
               <h3 className="text-base font-bold text-white flex items-center gap-2.5">
                 <div className="w-8 h-8 flex items-center justify-center bg-blue-500/10 text-blue-400 rounded-full border border-blue-500/20">
                   <Briefcase size={16} />
                 </div>
-                Mitarbeiter-Einträge & Schichtprotokolle ({currentMonthLabel})
+                Mitarbeiter-Einträge & Schichtprotokolle ({tableHeaderLabel})
               </h3>
-              <span className="text-xs text-slate-400 bg-slate-900/60 px-3 py-1 rounded-full border border-slate-700">
-                {currentMonthWeeklyGroups.length} Wochenblöcke (
-                {currentMonthTotalShiftsCount} Einzeltage)
-              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-300">
+                  <Filter size={13} className="text-blue-400" />
+                  <select
+                    value={tableRangeFilter}
+                    onChange={(e) => setTableRangeFilter(e.target.value)}
+                    className="bg-transparent text-white font-semibold outline-none cursor-pointer"
+                  >
+                    <option value="upcoming" className="bg-slate-900">
+                      Aktueller Monat + Zukunft
+                    </option>
+                    <option value="all" className="bg-slate-900">
+                      Alle Zeiträume
+                    </option>
+                    <option value="currentMonth" className="bg-slate-900">
+                      Nur aktueller Monat
+                    </option>
+                  </select>
+                </div>
+
+                <span className="text-xs text-slate-400 bg-slate-900/60 px-3 py-1.5 rounded-full border border-slate-700">
+                  {displayedWeeklyGroups.length} Wochenblöcke (
+                  {displayedTotalShiftsCount} Einzeltage)
+                </span>
+              </div>
             </div>
 
             <div className="overflow-y-auto max-h-[450px] pr-2 custom-scrollbar">
@@ -784,18 +832,18 @@ export default function AdminDashboard({ onLogout }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-700/60">
-                  {currentMonthWeeklyGroups.length === 0 ? (
+                  {displayedWeeklyGroups.length === 0 ? (
                     <tr>
                       <td
                         colSpan="5"
                         className="px-4 py-8 text-center text-slate-500"
                       >
-                        Keine Schichten, Urlaube oder Krankmeldungen für den
-                        aktuellen Monat ({currentMonthLabel}) gefunden.
+                        Keine Schichten, Urlaube oder Krankmeldungen für diesen
+                        Zeitraum ({tableHeaderLabel}) gefunden.
                       </td>
                     </tr>
                   ) : (
-                    currentMonthWeeklyGroups.map((weekGrp) => {
+                    displayedWeeklyGroups.map((weekGrp) => {
                       const userName = weekGrp.employee_name;
                       const filteredPersonShifts = allUnifiedShifts.filter(
                         (s) =>
