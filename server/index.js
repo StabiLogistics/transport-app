@@ -11,8 +11,26 @@ const driverRoutes = require("./routes/driver");
 const app = express();
 const PORT = process.env.PORT || 5001;
 
-app.use(cors());
+const corsOptions = {
+  origin: true, // Allows your live Strato domain + Capacitor origins (https://localhost, capacitor://localhost)
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Client-Platform"],
+};
+
+app.use(cors(corsOptions));
 app.use(express.json());
+
+// Hard block on all /api/admin routes when accessed from a vehicle tablet
+app.use("/api/admin", (req, res, next) => {
+  if (req.headers["x-client-platform"] === "android-tablet") {
+    return res.status(403).json({
+      success: false,
+      error: "Admin-Zugriff ist auf Fahrzeug-Tablets nicht erlaubt.",
+    });
+  }
+  next();
+});
 
 app.get("/api/test-db", async (req, res) => {
   try {

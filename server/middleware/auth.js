@@ -23,6 +23,13 @@ const verifyToken = (req, res, next) => {
 };
 
 const verifyAdmin = (req, res, next) => {
+  if (req.headers["x-client-platform"] === "android-tablet") {
+    return res.status(403).json({
+      success: false,
+      error: "Admin-Bereich ist auf Fahrzeug-Tablets gesperrt.",
+    });
+  }
+
   if (!req.user || req.user.role !== "admin") {
     return res
       .status(403)

@@ -22,11 +22,10 @@ CREATE TABLE IF NOT EXISTS shifts (
     total_hours DECIMAL(4,2) DEFAULT 0.00,
     tour VARCHAR(100) NOT NULL,
     kfz VARCHAR(50) NOT NULL,
-    
     abfahrt_km INT DEFAULT 0,
     ankunft_km INT DEFAULT 0,
     drove_km INT GENERATED ALWAYS AS (ankunft_km - abfahrt_km) STORED,
-    
+    inspection_data JSONB,
     bemerkung TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -65,6 +64,7 @@ CREATE TABLE IF NOT EXISTS fuel_logs (
     tanken_km INT DEFAULT 0,
     liters DECIMAL(6,2) DEFAULT 0.00,
     cost DECIMAL(8,2) DEFAULT 0.00,
+    price_per_liter NUMERIC(10, 3) DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -82,5 +82,17 @@ CREATE TABLE IF NOT EXISTS vehicle_inspections (
     has_damage BOOLEAN DEFAULT FALSE,
     damage_notes TEXT,
     damage_photo_url TEXT,
+    status VARCHAR(32) DEFAULT 'open',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 7. EMPLOYEE NOTIFICATIONS TABLE
+CREATE TABLE IF NOT EXISTS employee_notifications (
+    id SERIAL PRIMARY KEY,
+    employee_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    message TEXT NOT NULL,
+    category VARCHAR(40) DEFAULT 'info',
+    is_read BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

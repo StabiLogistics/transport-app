@@ -10,6 +10,8 @@ const JWT_SECRET = process.env.JWT_SECRET;
 // Login Route
 router.post("/login", async (req, res) => {
   const { email, password } = req.body;
+  const isTabletClient = req.headers["x-client-platform"] === "android-tablet";
+
   try {
     const userRes = await pool.query("SELECT * FROM users WHERE email = $1", [
       email,
@@ -26,6 +28,15 @@ router.post("/login", async (req, res) => {
       return res
         .status(400)
         .json({ success: false, error: "Invalid email or password." });
+    }
+
+    // Prevent issuing Admin JWT tokens to Android vehicle tablets
+    if (isTabletClient && user.role === "admin") {
+      return res.status(403).json({
+        success: false,
+        error:
+          "Admin-Anmeldung ist auf Fahrzeug-Tablets deaktiviert. Bitte Mitarbeiter-Konto verwenden.",
+      });
     }
 
     const token = jwt.sign(

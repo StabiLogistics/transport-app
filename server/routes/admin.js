@@ -416,12 +416,12 @@ router.get(
           );
 
           const vacationsRes = await pool.query(
-            `SELECT id, date::text as date, COALESCE(approval_status, status, 'approved') AS approval_status, bemerkung, 'urlaub' AS shift_type FROM vacations WHERE employee_id = $1`,
+            `SELECT id, date::text as date, COALESCE(approval_status, 'approved') AS approval_status, bemerkung, 'urlaub' AS shift_type FROM vacations WHERE employee_id = $1`,
             [u.id],
           );
 
           const sickRes = await pool.query(
-            `SELECT id, date::text as date, COALESCE(approval_status, status, 'approved') AS approval_status, bemerkung, 'krank' AS shift_type FROM sick_leaves WHERE employee_id = $1`,
+            `SELECT id, date::text as date, COALESCE(approval_status, 'approved') AS approval_status, bemerkung, 'krank' AS shift_type FROM sick_leaves WHERE employee_id = $1`,
             [u.id],
           );
 
