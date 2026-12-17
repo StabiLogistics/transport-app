@@ -20,9 +20,9 @@ export const detectShiftCategory = (item) => {
   if (!item) return "regulär";
   if (isFreeEntry(item)) return "frei";
 
-  const type = (item.shift_type || "").toLowerCase();
-  const tour = (item.tour || "").toLowerCase();
-  const remark = (item.bemerkung || "").toLowerCase();
+  const type = (item.shift_type || "").trim().toLowerCase();
+  const tour = (item.tour || "").trim().toLowerCase();
+  const remark = (item.bemerkung || "").trim().toLowerCase();
 
   if (
     type === "urlaub" ||
@@ -52,10 +52,12 @@ export const calculateShiftHours = (s) => {
 
   if (s.shift_start && s.shift_end) {
     try {
-      const [startH, startM] = s.shift_start.split(":").map(Number);
-      const [endH, endM] = s.shift_end.split(":").map(Number);
-      const startMinutes = startH * 60 + (startM || 0);
-      const endMinutes = endH * 60 + (endM || 0);
+      const startParts = String(s.shift_start).trim().split(":").map(Number);
+      const endParts = String(s.shift_end).trim().split(":").map(Number);
+      if (isNaN(startParts[0]) || isNaN(endParts[0])) return 0.0;
+
+      const startMinutes = startParts[0] * 60 + (startParts[1] || 0);
+      const endMinutes = endParts[0] * 60 + (endParts[1] || 0);
       let diff = endMinutes - startMinutes;
       if (diff <= 0) diff += 24 * 60;
       return parseFloat((diff / 60).toFixed(2));
@@ -64,6 +66,14 @@ export const calculateShiftHours = (s) => {
     }
   }
   return 0.0;
+};
+
+const parseLocalYMD = (ymd) => {
+  const clean = toCleanDate(ymd);
+  if (!clean) return null;
+  const [y, m, d] = clean.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
 };
 
 export const expandDateRanges = (shiftsArray = []) => {
@@ -77,7 +87,7 @@ export const expandDateRanges = (shiftsArray = []) => {
 
     if (!startDateStr) return;
 
-    if (startDateStr === endDateStr || !s.end_date) {
+    if (!endDateStr || startDateStr >= endDateStr) {
       result.push({
         ...s,
         date: startDateStr,
@@ -94,8 +104,9 @@ export const expandDateRanges = (shiftsArray = []) => {
           shift_type: computedType,
           type: computedType,
         });
-        const [y, m, d] = currentStr.split("-").map(Number);
-        const nextDate = new Date(y, m - 1, d + 1);
+        const nextDate = parseLocalYMD(currentStr);
+        if (!nextDate) break;
+        nextDate.setDate(nextDate.getDate() + 1);
         currentStr = `${nextDate.getFullYear()}-${String(
           nextDate.getMonth() + 1,
         ).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`;
@@ -108,8 +119,9 @@ export const expandDateRanges = (shiftsArray = []) => {
 
 export const groupContiguousShifts = (shiftsList = []) => {
   const sorted = [...shiftsList]
-    .filter((s) => !isFreeEntry(s))
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
+    .filter((s) => !isFreeEntry(s) && toCleanDate(s.date))
+    .map((s) => ({ ...s, _cleanDate: toCleanDate(s.date) }))
+    .sort((a, b) => a._cleanDate.localeCompare(b._cleanDate));
 
   const result = [];
   let i = 0;
@@ -122,8 +134,9 @@ export const groupContiguousShifts = (shiftsList = []) => {
     if (!isLeave) {
       result.push({
         ...current,
+        date: current._cleanDate,
         isGroup: false,
-        displayDate: formatDate(current.date),
+        displayDate: formatDate(current._cleanDate),
         calculatedHours: calculateShiftHours(current),
       });
       i++;
@@ -138,9 +151,12 @@ export const groupContiguousShifts = (shiftsList = []) => {
       const currStatus = (current.approval_status || "pending").toLowerCase();
       const nextStatus = (next.approval_status || "pending").toLowerCase();
 
-      const currD = new Date(group[group.length - 1].date);
-      const nextD = new Date(next.date);
-      const diffDays = Math.round((nextD - currD) / (1000 * 60 * 60 * 24));
+      const currD = parseLocalYMD(group[group.length - 1]._cleanDate);
+      const nextD = parseLocalYMD(next._cleanDate);
+      const diffDays =
+        currD && nextD
+          ? Math.round((nextD - currD) / (1000 * 60 * 60 * 24))
+          : 999;
 
       if (cat === nextCat && currStatus === nextStatus && diffDays === 1) {
         group.push(next);
@@ -151,10 +167,11 @@ export const groupContiguousShifts = (shiftsList = []) => {
     }
 
     if (group.length > 1) {
-      const startDate = formatDate(group[0].date);
-      const endDate = formatDate(group[group.length - 1].date);
+      const startDate = formatDate(group[0]._cleanDate);
+      const endDate = formatDate(group[group.length - 1]._cleanDate);
       result.push({
         ...current,
+        date: current._cleanDate,
         isGroup: true,
         groupItems: group,
         displayDate: `${startDate} bis ${endDate} (${group.length} Tage)`,
@@ -163,8 +180,9 @@ export const groupContiguousShifts = (shiftsList = []) => {
     } else {
       result.push({
         ...current,
+        date: current._cleanDate,
         isGroup: false,
-        displayDate: formatDate(current.date),
+        displayDate: formatDate(current._cleanDate),
         calculatedHours: 0,
       });
     }

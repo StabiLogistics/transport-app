@@ -108,10 +108,19 @@ export default function UserShiftDetailModal({
                 (isHoliday || isSick) &&
                 (!statusLower || statusLower === "pending");
               const shiftHours = calculateShiftHours(s);
+              const groupIds = s.isGroup
+                ? (s.groupItems || []).map((g) => g.id).filter(Boolean)
+                : [s.id];
+
+              const handleGroupApproval = (status) => {
+                groupIds.forEach((id) =>
+                  onApprovalAction(id, user.role, status),
+                );
+              };
 
               return (
                 <div
-                  key={s.id || idx}
+                  key={`${s.id || idx}-${s.date || idx}`}
                   className={`p-4 rounded-xl border text-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 ${
                     isHoliday
                       ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
@@ -176,19 +185,15 @@ export default function UserShiftDetailModal({
                   {isPending && (
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() =>
-                          onApprovalAction(s.id, user.role, "approved")
-                        }
-                        disabled={updatingStatusId === s.id}
+                        onClick={() => handleGroupApproval("approved")}
+                        disabled={groupIds.includes(updatingStatusId)}
                         className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                       >
                         Genehmigen
                       </button>
                       <button
-                        onClick={() =>
-                          onApprovalAction(s.id, user.role, "rejected")
-                        }
-                        disabled={updatingStatusId === s.id}
+                        onClick={() => handleGroupApproval("rejected")}
+                        disabled={groupIds.includes(updatingStatusId)}
                         className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                       >
                         Ablehnen
