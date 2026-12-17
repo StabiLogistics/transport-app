@@ -253,7 +253,9 @@ export default function AdminDashboard({ onLogout }) {
   ).padStart(2, "0")}`;
 
   const currentMonthFuel = allUnifiedShifts
-    .filter((s) => s.date && s.date.startsWith(currentYearMonthFuel))
+    .filter(
+      (s) => s.date && toCleanDate(s.date).startsWith(currentYearMonthFuel),
+    )
     .reduce((acc, s) => acc + parseFloat(s.liters || 0), 0);
 
   const derivedAvgPricePerLiter = useMemo(() => {
@@ -280,7 +282,7 @@ export default function AdminDashboard({ onLogout }) {
   }, [allUnifiedShifts]);
 
   const currentMonthShiftsAvg = allUnifiedShifts.filter(
-    (s) => s.date && s.date.startsWith(currentYearMonthFuel),
+    (s) => s.date && toCleanDate(s.date).startsWith(currentYearMonthFuel),
   );
   const currentMonthKmAvg = currentMonthShiftsAvg.reduce(
     (acc, s) => acc + (s.drove_km || s.ankunft_km - s.abfahrt_km || 0),
@@ -306,7 +308,12 @@ export default function AdminDashboard({ onLogout }) {
       ]);
 
       const summary = data.companySummary || {};
-      const allShifts = (data.shifts || []).filter((s) => !isFreeEntry(s));
+      const allShifts = (data.shifts || [])
+        .filter((s) => !isFreeEntry(s))
+        .map((s) => ({
+          ...s,
+          date: toCleanDate(s.date),
+        }));
 
       setAllUnifiedShifts(allShifts);
 
@@ -356,7 +363,8 @@ export default function AdminDashboard({ onLogout }) {
 
   const currentMonthKm = allUnifiedShifts
     .filter(
-      (shift) => shift.date && shift.date.startsWith(currentYearMonthFuel),
+      (shift) =>
+        shift.date && toCleanDate(shift.date).startsWith(currentYearMonthFuel),
     )
     .reduce(
       (acc, s) => acc + (s.drove_km || s.ankunft_km - s.abfahrt_km || 0),
@@ -514,7 +522,7 @@ export default function AdminDashboard({ onLogout }) {
   const currentMonthWeeklyGroups = useMemo(() => {
     const currentMonthShifts = allUnifiedShifts.filter((s) => {
       if (!s.date || isFreeEntry(s)) return false;
-      return String(s.date).startsWith(currentYearMonthFuel);
+      return toCleanDate(s.date).startsWith(currentYearMonthFuel);
     });
     return groupByEmployeeWeek(currentMonthShifts);
   }, [allUnifiedShifts, currentYearMonthFuel]);
@@ -1206,7 +1214,12 @@ export default function AdminDashboard({ onLogout }) {
                             const filteredWeekShifts = shiftsList.filter(
                               (s) => {
                                 if (!s.date || isFreeEntry(s)) return false;
-                                const d = new Date(s.date);
+                                const clean = toCleanDate(s.date);
+                                if (!clean) return false;
+                                const [y, m, dayNum] = clean
+                                  .split("-")
+                                  .map(Number);
+                                const d = new Date(y, m - 1, dayNum);
                                 const inRange =
                                   d >= monday &&
                                   d <= friday &&
@@ -1411,7 +1424,10 @@ export default function AdminDashboard({ onLogout }) {
 
                     shiftsList.forEach((s) => {
                       if (!s.date) return;
-                      const d = new Date(s.date);
+                      const clean = toCleanDate(s.date);
+                      if (!clean) return;
+                      const [y, m, dayNum] = clean.split("-").map(Number);
+                      const d = new Date(y, m - 1, dayNum);
                       const year = d.getFullYear();
                       const firstJan = new Date(year, 0, 1);
                       const weekNo = Math.ceil(

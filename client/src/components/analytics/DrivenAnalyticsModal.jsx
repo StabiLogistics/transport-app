@@ -8,6 +8,7 @@ import {
   CalendarRange,
 } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
+import { toCleanDate } from "../../utils/dateUtils";
 
 const getISOWeekInfo = (dateObj) => {
   const target = new Date(
@@ -28,7 +29,6 @@ const getDriverName = (s) =>
   (s.employee_id ? `Mitarbeiter #${s.employee_id}` : "Unbekannt");
 
 export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
-  // "daily" | "weekly" | "months" | "yearly" | "custom"
   const [viewMode, setViewMode] = useState("months");
   const [selectedDriver, setSelectedDriver] = useState("all");
   const [selectedKfz, setSelectedKfz] = useState("all");
@@ -36,29 +36,30 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  // Filter out non-working leave rows and apply selected driver + KFZ filters
   const validWorkingShifts = useMemo(() => {
-    return driverShifts.filter((s) => {
-      if (!s.date) return false;
-      const tourStr = (s.tour || "").toLowerCase();
-      const remark = (s.bemerkung || "").toLowerCase();
-      const isLeave =
-        s.shift_type === "urlaub" ||
-        s.shift_type === "krank" ||
-        tourStr.includes("urlaub") ||
-        tourStr.includes("krank") ||
-        remark.includes("urlaub") ||
-        remark.includes("krank");
-      if (isLeave) return false;
+    return driverShifts
+      .map((s) => ({ ...s, date: toCleanDate(s.date) }))
+      .filter((s) => {
+        if (!s.date) return false;
+        const tourStr = (s.tour || "").toLowerCase();
+        const remark = (s.bemerkung || "").toLowerCase();
+        const isLeave =
+          s.shift_type === "urlaub" ||
+          s.shift_type === "krank" ||
+          tourStr.includes("urlaub") ||
+          tourStr.includes("krank") ||
+          remark.includes("urlaub") ||
+          remark.includes("krank");
+        if (isLeave) return false;
 
-      if (selectedDriver !== "all" && getDriverName(s) !== selectedDriver) {
-        return false;
-      }
-      if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
-        return false;
-      }
-      return true;
-    });
+        if (selectedDriver !== "all" && getDriverName(s) !== selectedDriver) {
+          return false;
+        }
+        if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+          return false;
+        }
+        return true;
+      });
   }, [driverShifts, selectedDriver, selectedKfz]);
 
   const driverOptions = useMemo(() => {
@@ -94,7 +95,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
     };
   };
 
-  // Group shifts by Daily, Weekly, Monthly, or Yearly
   const groupedPeriodData = useMemo(() => {
     const monthNames = [
       "Januar",
@@ -112,7 +112,7 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
     ];
 
     const grouped = validWorkingShifts.reduce((acc, shift) => {
-      const cleanDateStr = String(shift.date).split("T")[0];
+      const cleanDateStr = toCleanDate(shift.date);
       const [y, m, d] = cleanDateStr.split("-").map(Number);
       const dateObj = new Date(y, (m || 1) - 1, d || 1);
 
@@ -154,12 +154,11 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
     [groupedPeriodData],
   );
 
-  // Per-Driver Summary across active filtered shifts
   const perDriverSummary = useMemo(() => {
     const relevantShifts =
       viewMode === "custom" && startDate && endDate
         ? validWorkingShifts.filter((s) => {
-            const d = String(s.date).split("T")[0];
+            const d = toCleanDate(s.date);
             return d >= startDate && d <= endDate;
           })
         : validWorkingShifts;
@@ -182,7 +181,7 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
   const customFilteredShifts = useMemo(() => {
     return validWorkingShifts.filter((shift) => {
       if (!startDate || !endDate) return true;
-      const shiftDate = String(shift.date).split("T")[0];
+      const shiftDate = toCleanDate(shift.date);
       return shiftDate >= startDate && shiftDate <= endDate;
     });
   }, [validWorkingShifts, startDate, endDate]);
@@ -193,7 +192,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-slate-800 border border-slate-700 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
         <div className="p-6 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="p-3 bg-blue-600 rounded-xl text-white shadow-lg shadow-blue-600/20">
@@ -217,9 +215,7 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
           </button>
         </div>
 
-        {/* Filter Bar: Time Granularity + Pro Fahrer + KFZ */}
         <div className="border-b border-slate-700 bg-slate-800/95 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Period Buttons */}
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700">
             {[
               { id: "daily", label: "Täglich" },
@@ -242,7 +238,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
             ))}
           </div>
 
-          {/* Pro Fahrer & KFZ Controls */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
               <Truck size={14} className="text-emerald-400" />
@@ -295,7 +290,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
           </div>
         </div>
 
-        {/* Summary Strip */}
         <div className="px-6 pt-4 grid grid-cols-3 gap-3">
           <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
             <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
@@ -324,7 +318,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
           </div>
         </div>
 
-        {/* Content Body */}
         <div className="p-6 overflow-y-auto space-y-5 flex-1">
           {viewMode === "custom" && (
             <div className="bg-slate-900 p-4 rounded-xl border border-slate-700 space-y-4">
@@ -389,7 +382,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
             </div>
           )}
 
-          {/* Pro Fahrer Breakdown Table/Cards */}
           {groupByDriver ? (
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
@@ -480,7 +472,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
           )}
         </div>
 
-        {/* Footer */}
         <div className="p-4 bg-slate-900 border-t border-slate-700 text-right">
           <button
             onClick={onClose}

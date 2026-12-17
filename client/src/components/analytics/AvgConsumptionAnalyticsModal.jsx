@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { X, TrendingUp, Truck, Users, Calendar } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
+import { toCleanDate } from "../../utils/dateUtils";
 
 export default function AvgConsumptionAnalyticsModal({
   driverShifts = [],
@@ -14,15 +15,17 @@ export default function AvgConsumptionAnalyticsModal({
   // Include shifts that have driven km OR refueling entries (from driver or co-driver)
   const validShifts = useMemo(
     () =>
-      driverShifts.filter((s) => {
-        const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
-        const liters = parseFloat(s.liters || 0);
-        if (drove <= 0 && liters <= 0) return false;
-        if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
-          return false;
-        }
-        return true;
-      }),
+      driverShifts
+        .map((s) => ({ ...s, date: toCleanDate(s.date) }))
+        .filter((s) => {
+          const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
+          const liters = parseFloat(s.liters || 0);
+          if (drove <= 0 && liters <= 0) return false;
+          if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+            return false;
+          }
+          return true;
+        }),
     [driverShifts, selectedKfz],
   );
 

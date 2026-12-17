@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { X, Fuel, Truck, Users, Calendar } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
+import { toCleanDate } from "../../utils/dateUtils";
 
 export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
   const [activeTab, setActiveTab] = useState("vehicles");
@@ -10,17 +11,18 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
 
   const fuelShifts = useMemo(
     () =>
-      driverShifts.filter((s) => {
-        if (parseFloat(s.liters || 0) <= 0) return false;
-        if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
-          return false;
-        }
-        return true;
-      }),
+      driverShifts
+        .map((s) => ({ ...s, date: toCleanDate(s.date) }))
+        .filter((s) => {
+          if (parseFloat(s.liters || 0) <= 0) return false;
+          if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+            return false;
+          }
+          return true;
+        }),
     [driverShifts, selectedKfz],
   );
 
-  // Derive real average €/L from all driver/co-driver entries where both liters & cost were recorded
   const derivedAvgPricePerLiter = useMemo(() => {
     let totalLitersWithCost = 0;
     let totalCostRecorded = 0;
