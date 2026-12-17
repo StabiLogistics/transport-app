@@ -235,12 +235,12 @@ export default function AttendanceTrendWidget() {
           </div>
           <div>
             <h3 className="text-lg font-bold text-white tracking-wide">
-              Fleet Operations & Attendance Analytics
+              Fuhrparkmanagement
             </h3>
             <p className="text-slate-400 text-xs">
               {selectedMonth === "all"
-                ? `Full year breakdown for ${selectedYear}.`
-                : `Showing specific metrics for ${MONTH_NAMES[selectedMonth]} ${selectedYear}.`}
+                ? `Aufschlüsselung für das Gesamtjahr ${selectedYear}.`
+                : `Anzeige spezifischer Kennzahlen für ${MONTH_NAMES[selectedMonth]} ${selectedYear}.`}
             </p>
           </div>
         </div>
