@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { getAttendanceSummary, approveLeave } from "../api/adminApi";
-import { formatDate } from "../utils/dateUtils";
+import { formatDate, toCleanDate } from "../utils/dateUtils";
 import {
   isFreeEntry,
   detectShiftCategory,
@@ -69,14 +69,16 @@ export default function ShiftLogsPage({ onBack }) {
       const isAdmin = roleLower === "admin" || roleLower === "administrator";
       const q = searchQuery.toLowerCase();
       const matchesSearch =
-        u.name.toLowerCase().includes(q) || roleLower.includes(q);
+        (u.name || "").toLowerCase().includes(q) || roleLower.includes(q);
       return !isAdmin && matchesSearch;
     });
   }, [usersData, searchQuery]);
 
   const getUserStatsForPeriod = useCallback(
     (user) => {
-      const shifts = (user.allShifts || []).filter((s) => !isFreeEntry(s));
+      const shifts = (user.allShifts || [])
+        .filter((s) => !isFreeEntry(s))
+        .map((s) => ({ ...s, date: toCleanDate(s.date) }));
 
       const periodShifts = shifts.filter((s) => {
         if (!s.date) return false;
@@ -92,7 +94,7 @@ export default function ShiftLogsPage({ onBack }) {
       shifts.forEach((s) => {
         if (detectShiftCategory(s) !== "regulär") return;
         const hrs = calculateShiftHours(s);
-        const shiftDateStr = (s.date || "").substring(0, 10);
+        const shiftDateStr = s.date || "";
 
         if (shiftDateStr.startsWith(selectedMonth)) {
           monthlyHours += hrs;
