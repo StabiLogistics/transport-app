@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Clock,
   CheckCircle2,
@@ -8,6 +8,19 @@ import {
   X,
 } from "lucide-react";
 import { getPendingLeaves, approveLeave } from "../../api/adminApi";
+import { toCleanDate } from "../../utils/dateUtils";
+
+const formatGroupDateLabel = (ymd) => {
+  if (!ymd) return "Unbekanntes Datum";
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(y, m - 1, d).toLocaleDateString("de-DE", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+};
 
 export default function PendingLeaveKpiCard({ onRefreshSummary }) {
   const [pendingRequests, setPendingRequests] = useState([]);
@@ -54,6 +67,29 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
     }
   };
 
+  // Group pending leave requests by request date (created_at -> fallback to date)
+  const groupedByRequestDate = useMemo(() => {
+    const groupsMap = new Map();
+
+    pendingRequests.forEach((req) => {
+      const rawRequestDate = req.created_at || req.requested_at || req.date;
+      const cleanReqDate = toCleanDate(rawRequestDate) || "unknown";
+
+      if (!groupsMap.has(cleanReqDate)) {
+        groupsMap.set(cleanReqDate, {
+          dateKey: cleanReqDate,
+          label: formatGroupDateLabel(cleanReqDate),
+          items: [],
+        });
+      }
+      groupsMap.get(cleanReqDate).items.push(req);
+    });
+
+    return Array.from(groupsMap.values()).sort((a, b) =>
+      b.dateKey.localeCompare(a.dateKey),
+    );
+  }, [pendingRequests]);
+
   const count = pendingRequests.length;
 
   return (
@@ -94,7 +130,7 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-white">
-                    Pending Leave Approvals (Categorized)
+                    Pending Leave Approvals (Grouped by Request Date)
                   </h3>
                   <p className="text-slate-400 text-xs">
                     Review and authorize staff holiday or sick leave requests.
@@ -109,8 +145,8 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-3 flex-1">
-              {pendingRequests.length === 0 ? (
+            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+              {groupedByRequestDate.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500">
                   <CheckCircle2
                     size={40}
@@ -124,62 +160,78 @@ export default function PendingLeaveKpiCard({ onRefreshSummary }) {
                   </p>
                 </div>
               ) : (
-                pendingRequests.map((req) => (
-                  <div
-                    key={`${req.shift_type}-${req.id}`}
-                    className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-white text-sm">
-                          {req.userName}
-                        </span>
-                        <span className="px-2 py-0.5 bg-slate-800 text-slate-400 rounded text-[10px] font-semibold border border-slate-700">
-                          {req.role}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            req.shift_type === "urlaub"
-                              ? "bg-amber-500/20 text-amber-400"
-                              : "bg-red-500/20 text-red-400"
-                          }`}
-                        >
-                          {req.shift_type === "urlaub" ? "Urlaub" : "Krank"}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2 text-xs text-slate-300 font-medium pt-1">
-                        <Calendar size={13} className="text-amber-400" />
-                        <span>
-                          Date: {new Date(req.date).toLocaleDateString("de-DE")}
-                        </span>
-                      </div>
-
-                      {req.bemerkung && (
-                        <p className="text-xs italic text-slate-400 pt-0.5">
-                          "{req.bemerkung}"
-                        </p>
-                      )}
+                groupedByRequestDate.map((group) => (
+                  <div key={group.dateKey} className="space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-700/80 pb-1.5">
+                      <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                        <Calendar size={13} />
+                        Request Date: {group.label}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-400 bg-slate-900 px-2.5 py-0.5 rounded-full border border-slate-700">
+                        {group.items.length}{" "}
+                        {group.items.length === 1 ? "request" : "requests"}
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                      <button
-                        onClick={() => handleAction(req, "approved")}
-                        disabled={actionLoadingId === req.id}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow"
+                    {group.items.map((req) => (
+                      <div
+                        key={`${req.shift_type}-${req.id}`}
+                        className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
                       >
-                        <CheckCircle2 size={14} />
-                        <span>Approve</span>
-                      </button>
-                      <button
-                        onClick={() => handleAction(req, "rejected")}
-                        disabled={actionLoadingId === req.id}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow"
-                      >
-                        <XCircle size={14} />
-                        <span>Reject</span>
-                      </button>
-                    </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-white text-sm">
+                              {req.userName}
+                            </span>
+                            <span className="px-2 py-0.5 bg-slate-800 text-slate-400 rounded text-[10px] font-semibold border border-slate-700">
+                              {req.role}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                req.shift_type === "urlaub"
+                                  ? "bg-amber-500/20 text-amber-400"
+                                  : "bg-red-500/20 text-red-400"
+                              }`}
+                            >
+                              {req.shift_type === "urlaub" ? "Urlaub" : "Krank"}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 text-xs text-slate-300 font-medium pt-1">
+                            <Calendar size={13} className="text-blue-400" />
+                            <span>
+                              Leave Date:{" "}
+                              {formatGroupDateLabel(toCleanDate(req.date))}
+                            </span>
+                          </div>
+
+                          {req.bemerkung && (
+                            <p className="text-xs italic text-slate-400 pt-0.5">
+                              "{req.bemerkung}"
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                          <button
+                            onClick={() => handleAction(req, "approved")}
+                            disabled={actionLoadingId === req.id}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow"
+                          >
+                            <CheckCircle2 size={14} />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            onClick={() => handleAction(req, "rejected")}
+                            disabled={actionLoadingId === req.id}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow"
+                          >
+                            <XCircle size={14} />
+                            <span>Reject</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ))
               )}

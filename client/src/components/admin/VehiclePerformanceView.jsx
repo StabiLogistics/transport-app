@@ -1,16 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { Truck, Search, Activity, Fuel, Euro, Award } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
-
-const formatDate = (isoString) => {
-  if (!isoString) return "";
-  const date = new Date(isoString);
-  return date.toLocaleDateString("de-DE", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
+import { formatDate, toCleanDate } from "../../utils/dateUtils";
 
 const getEmployeeName = (s) => {
   return (
@@ -29,7 +20,8 @@ const isWithinTimeFilter = (
   selectedYear,
 ) => {
   if (!dateVal) return false;
-  const dateStr = String(dateVal).substring(0, 10);
+  const dateStr = toCleanDate(dateVal);
+  if (!dateStr) return false;
 
   if (timeFilter === "monthly") {
     return dateStr.startsWith(selectedMonth);
@@ -55,7 +47,8 @@ const isWithinTimeFilter = (
     lastDayOfWeek.setDate(lastDayOfWeek.getDate() + 6);
     lastDayOfWeek.setHours(23, 59, 59, 999);
 
-    const shiftDate = new Date(dateStr);
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const shiftDate = new Date(y, m - 1, d);
     return shiftDate >= firstDayOfWeek && shiftDate <= lastDayOfWeek;
   }
   return true;
@@ -65,7 +58,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
   const [selectedKfz, setSelectedKfz] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [timeFilter, setTimeFilter] = useState("all");
-  const [sortBy, setSortBy] = useState("score"); // "score" | "km" | "consumption" | "cost"
+  const [sortBy, setSortBy] = useState("score");
   const [selectedMonth, setSelectedMonth] = useState(
     `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`,
   );
@@ -88,7 +81,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
   const { vehicleStats, fleetBenchmarks } = useMemo(() => {
     const map = {};
 
-    // Always include all 4 fleet vehicles even if they have 0 shifts in the selected period
     FLEET_VEHICLES.forEach((plate) => {
       map[plate] = {
         kfz: plate,
@@ -187,7 +179,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
 
     const rawVehicles = Object.values(map);
 
-    // Fleet-wide benchmarks for relative scoring
     const activeFuelVehicles = rawVehicles.filter(
       (v) => v.totalKm > 0 && v.totalFuel > 0,
     );
@@ -221,7 +212,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
       const costPerKmNum =
         item.totalKm > 0 ? item.totalFuelCost / item.totalKm : 0;
 
-      // 1. Safety & Inspection Score (Max 40 pts)
       const totalIssues = item.failedInspections + item.photoDamagesCount * 1.5;
       const issueRate =
         item.shiftCount > 0 ? totalIssues / item.shiftCount : totalIssues;
@@ -230,14 +220,12 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         Math.round(40 * (1 - Math.min(1, issueRate * 1.8))),
       );
 
-      // 2. Fuel Efficiency Score (Max 30 pts)
       let efficiencyScore = 24;
       if (item.totalKm > 0 && avgConsumptionNum > 0) {
         const ratio = fleetAvgConsumption / avgConsumptionNum;
         efficiencyScore = Math.min(30, Math.max(0, Math.round(ratio * 24)));
       }
 
-      // 3. Utilization & Reliability Score (Max 20 pts)
       const utilizationRatio =
         avgShiftsPerVehicle > 0 ? item.shiftCount / avgShiftsPerVehicle : 0;
       const utilizationScore = Math.min(
@@ -245,7 +233,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         Math.max(0, Math.round(utilizationRatio * 15)),
       );
 
-      // 4. Cost Efficiency Score (Max 10 pts)
       let costScore = 8;
       if (item.totalKm > 0 && costPerKmNum > 0) {
         const costRatio = fleetAvgCostPerKm / costPerKmNum;
@@ -317,7 +304,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
 
   return (
     <div className="bg-slate-800 border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-6 text-white">
-      {/* Header & Time Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-700 pb-4">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 flex items-center justify-center bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full">
@@ -384,7 +370,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </div>
       </div>
 
-      {/* Fleet Benchmark Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3.5 flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center border border-blue-500/20">
@@ -443,7 +428,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </div>
       </div>
 
-      {/* Search & Sort Controls */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1 flex items-center gap-3 bg-slate-900 p-3 rounded-xl border border-slate-700">
           <Search size={18} className="text-slate-400 ml-1" />
@@ -468,7 +452,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </select>
       </div>
 
-      {/* Vehicle Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredVehicles.length === 0 ? (
           <div className="col-span-full p-8 text-center text-slate-500 text-xs">
@@ -493,7 +476,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
                     : "border-slate-700/80"
                 }`}
               >
-                {/* Top Card Header with Circular Score Badge */}
                 <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                   <div>
                     <span className="font-extrabold text-blue-400 text-base tracking-wide block">
@@ -517,7 +499,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
                   </div>
                 </div>
 
-                {/* 4-Factor Score Breakdown Mini Bars */}
                 <div className="space-y-1.5 text-[11px]">
                   <div className="flex justify-between text-slate-400">
                     <span>Sicherheit & Checkliste</span>
@@ -566,7 +547,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
                   </div>
                 </div>
 
-                {/* Operational Metrics Grid */}
                 <div className="grid grid-cols-2 gap-2 text-xs pt-1">
                   <div className="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700/50">
                     <span className="text-slate-500 block text-[10px]">
@@ -614,7 +594,6 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         )}
       </div>
 
-      {/* Selected Vehicle History Drawer */}
       {selectedKfz && (
         <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
