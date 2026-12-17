@@ -12,6 +12,7 @@ import {
   Truck,
 } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
+import { toCleanDate } from "../../utils/dateUtils";
 
 const MONTH_NAMES = [
   "Januar",
@@ -55,6 +56,9 @@ export default function AttendanceTrendWidget() {
   const [selectedMonth, setSelectedMonth] = useState("all");
   const [selectedKfz, setSelectedKfz] = useState("all");
   const [activeView, setActiveView] = useState("attendance");
+  const [availableYears, setAvailableYears] = useState(() =>
+    Array.from({ length: 6 }, (_, i) => currentYear + 1 - i),
+  );
 
   const [monthlyStats, setMonthlyStats] = useState([]);
   const [yearlyTotals, setYearlyTotals] = useState({
@@ -66,8 +70,6 @@ export default function AttendanceTrendWidget() {
     cost: 0,
   });
 
-  const availableYears = Array.from({ length: 5 }, (_, i) => currentYear - i);
-
   const fetchYearlyTrends = useCallback(async () => {
     setLoading(true);
     try {
@@ -78,6 +80,11 @@ export default function AttendanceTrendWidget() {
 
       if (res.data.success) {
         const users = res.data.users || [];
+
+        // Collect all years present in data + default range including next year (e.g. 2027)
+        const yearSet = new Set(
+          Array.from({ length: 6 }, (_, i) => currentYear + 1 - i),
+        );
 
         const statsMap = Array.from({ length: 12 }, (_, i) => ({
           monthIndex: i,
@@ -101,12 +108,21 @@ export default function AttendanceTrendWidget() {
           const shifts = user.allShifts || [];
           shifts.forEach((s) => {
             if (!s.date || isFreeEntry(s)) return;
+            const cleanDate = toCleanDate(s.date);
+            if (!cleanDate) return;
+
+            const [yStr, mStr] = cleanDate.split("-");
+            const yNum = parseInt(yStr, 10);
+            if (!Number.isNaN(yNum)) {
+              yearSet.add(yNum);
+            }
+
             if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
               return;
             }
-            const [y, m] = s.date.split("-");
-            if (parseInt(y, 10) === parseInt(selectedYear, 10)) {
-              const mIdx = parseInt(m, 10) - 1;
+
+            if (yNum === parseInt(selectedYear, 10)) {
+              const mIdx = parseInt(mStr, 10) - 1;
               if (mIdx >= 0 && mIdx < 12) {
                 const remark = (s.bemerkung || "").toLowerCase();
                 const tourStr = (s.tour || "").toLowerCase();
@@ -158,6 +174,7 @@ export default function AttendanceTrendWidget() {
           });
         });
 
+        setAvailableYears(Array.from(yearSet).sort((a, b) => b - a));
         setMonthlyStats(statsMap);
         setYearlyTotals({
           holidays: totalH,
@@ -173,7 +190,7 @@ export default function AttendanceTrendWidget() {
     } finally {
       setLoading(false);
     }
-  }, [selectedYear, selectedKfz]);
+  }, [selectedYear, selectedKfz, currentYear]);
 
   useEffect(() => {
     fetchYearlyTrends();
