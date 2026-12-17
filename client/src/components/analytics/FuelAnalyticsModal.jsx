@@ -1,14 +1,23 @@
 import React, { useState, useMemo } from "react";
 import { X, Fuel, Truck, Users, Calendar } from "lucide-react";
+import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 
 export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
   const [activeTab, setActiveTab] = useState("vehicles");
   const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
+  const [selectedKfz, setSelectedKfz] = useState("all");
 
   const fuelShifts = useMemo(
-    () => driverShifts.filter((s) => parseFloat(s.liters || 0) > 0),
-    [driverShifts],
+    () =>
+      driverShifts.filter((s) => {
+        if (parseFloat(s.liters || 0) <= 0) return false;
+        if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+          return false;
+        }
+        return true;
+      }),
+    [driverShifts, selectedKfz],
   );
 
   // Derive real average €/L from all driver/co-driver entries where both liters & cost were recorded
@@ -68,10 +77,18 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
   );
 
   const aggregateData = (shiftsList) => {
-    return shiftsList.reduce((acc, s) => {
+    const acc = {};
+    if (activeTab === "vehicles") {
+      const list = selectedKfz === "all" ? FLEET_VEHICLES : [selectedKfz];
+      list.forEach((plate) => {
+        acc[plate] = { name: plate, liters: 0, cost: 0, count: 0 };
+      });
+    }
+
+    shiftsList.forEach((s) => {
       const key =
         activeTab === "vehicles"
-          ? s.kfz || "Unknown KFZ"
+          ? normalizeKfz(s.kfz) || "Unknown KFZ"
           : s.employee_name ||
             s.driver_name ||
             s.users?.name ||
@@ -91,8 +108,9 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
       acc[key].liters += liters;
       acc[key].cost += cost;
       acc[key].count += 1;
-      return acc;
-    }, {});
+    });
+
+    return acc;
   };
 
   const currentStats = aggregateData(thisMonthShifts);
@@ -138,7 +156,7 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
         </div>
 
         <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => setActiveTab("vehicles")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
@@ -159,6 +177,20 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
             >
               <Users size={14} /> Pro Employee
             </button>
+            <select
+              value={selectedKfz}
+              onChange={(e) => setSelectedKfz(e.target.value)}
+              className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+            >
+              <option value="all">
+                Alle Fahrzeuge ({FLEET_VEHICLES.length})
+              </option>
+              {FLEET_VEHICLES.map((plate) => (
+                <option key={plate} value={plate}>
+                  {plate}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-3">

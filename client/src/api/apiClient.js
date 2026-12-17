@@ -44,7 +44,6 @@ apiClient.interceptors.response.use(
 
     const isExpiredToken403 =
       status === 403 &&
-      !requestUrl.includes("/admin/") &&
       !requestUrl.includes("/login") &&
       (msg.includes("token") ||
         msg.includes("expired") ||

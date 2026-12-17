@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { X, TrendingUp, Truck, Users, Calendar } from "lucide-react";
+import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 
 export default function AvgConsumptionAnalyticsModal({
   driverShifts = [],
@@ -8,13 +9,22 @@ export default function AvgConsumptionAnalyticsModal({
   const [activeTab, setActiveTab] = useState("vehicles");
   const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
+  const [selectedKfz, setSelectedKfz] = useState("all");
 
   // Include shifts that have driven km OR refueling entries (from driver or co-driver)
-  const validShifts = driverShifts.filter((s) => {
-    const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
-    const liters = parseFloat(s.liters || 0);
-    return drove > 0 || liters > 0;
-  });
+  const validShifts = useMemo(
+    () =>
+      driverShifts.filter((s) => {
+        const drove = s.drove_km || s.ankunft_km - s.abfahrt_km || 0;
+        const liters = parseFloat(s.liters || 0);
+        if (drove <= 0 && liters <= 0) return false;
+        if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+          return false;
+        }
+        return true;
+      }),
+    [driverShifts, selectedKfz],
+  );
 
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(
@@ -49,10 +59,24 @@ export default function AvgConsumptionAnalyticsModal({
   );
 
   const aggregateConsumption = (shiftsList) => {
-    return shiftsList.reduce((acc, s) => {
+    const acc = {};
+    if (activeTab === "vehicles") {
+      const list = selectedKfz === "all" ? FLEET_VEHICLES : [selectedKfz];
+      list.forEach((plate) => {
+        acc[plate] = {
+          name: plate,
+          totalKm: 0,
+          totalLiters: 0,
+          totalCost: 0,
+          count: 0,
+        };
+      });
+    }
+
+    shiftsList.forEach((s) => {
       const key =
         activeTab === "vehicles"
-          ? s.kfz || "Unknown KFZ"
+          ? normalizeKfz(s.kfz) || "Unknown KFZ"
           : s.employee_name ||
             s.driver_name ||
             s.users?.name ||
@@ -73,8 +97,9 @@ export default function AvgConsumptionAnalyticsModal({
       acc[key].totalLiters += liters;
       acc[key].totalCost += fuelCost;
       acc[key].count += 1;
-      return acc;
-    }, {});
+    });
+
+    return acc;
   };
 
   const currentStats = aggregateConsumption(thisMonthShifts);
@@ -120,7 +145,7 @@ export default function AvgConsumptionAnalyticsModal({
         </div>
 
         <div className="p-4 bg-slate-900/60 border-b border-slate-700 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => setActiveTab("vehicles")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
@@ -141,6 +166,20 @@ export default function AvgConsumptionAnalyticsModal({
             >
               <Users size={14} /> Pro Employee
             </button>
+            <select
+              value={selectedKfz}
+              onChange={(e) => setSelectedKfz(e.target.value)}
+              className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+            >
+              <option value="all">
+                Alle Fahrzeuge ({FLEET_VEHICLES.length})
+              </option>
+              {FLEET_VEHICLES.map((plate) => (
+                <option key={plate} value={plate}>
+                  {plate}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-3">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import "./App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { LogOut, User, ShieldAlert } from "lucide-react";
@@ -30,11 +30,11 @@ export default function App() {
 
   const [tabletAdminBlocked, setTabletAdminBlocked] = useState(false);
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     setUser(null);
-  };
+  }, []);
 
   useEffect(() => {
     if (isTabletApp && user?.role === "admin") {
@@ -151,9 +151,12 @@ export default function App() {
 
                 <main className="flex-1 p-4 sm:p-6 max-w-7xl mx-auto w-full">
                   {!isTabletApp && user.role === "admin" ? (
-                    <AdminDashboard />
+                    <AdminDashboard onLogout={handleLogout} />
                   ) : (
-                    <UnifiedEmployeeDashboard user={user} />
+                    <UnifiedEmployeeDashboard
+                      user={user}
+                      onLogout={handleLogout}
+                    />
                   )}
                 </main>
               </div>

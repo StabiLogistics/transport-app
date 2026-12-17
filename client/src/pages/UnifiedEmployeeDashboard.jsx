@@ -45,16 +45,147 @@ import {
   calculatePricePerLiter,
 } from "../utils/validationUtils";
 
+import { FLEET_VEHICLES } from "../utils/vehicles";
+import { useInactivityLogout } from "../hooks/useInactivityLogout.js";
+
 import ChangePasswordModal from "../components/auth/ChangePasswordModal";
 import ShiftCalendarWidget from "../components/widgets/ShiftCalendarWidget";
 import VehicleInspectionModal from "../components/employee/VehicleInspectionModal";
 import RolePromptModal from "../components/employee/RolePromptModal";
-import DuplicateShiftModal from "../components/employee/DuplicateShiftModal";
 import WeeklyReportModal from "../components/employee/WeeklyReportModal";
 import EmployeeNotificationsModal from "../components/employee/EmployeeNotificationsModal";
 import EmployeeHistoryModal from "../components/employee/EmployeeHistoryModal";
 
-export default function UnifiedEmployeeDashboard({ user }) {
+const VEHICLE_OPTIONS = FLEET_VEHICLES;
+
+const HOURS_24 = Array.from({ length: 24 }, (_, i) =>
+  String(i).padStart(2, "0"),
+);
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) =>
+  String(i).padStart(2, "0"),
+);
+
+// Helper: Calculate Easter Sunday (Gregorian) for movable German holidays
+function getEasterSunday(year) {
+  const f = Math.floor;
+  const G = year % 19;
+  const C = f(year / 100);
+  const H = (C - f(C / 4) - f((8 * C + 13) / 25) + 19 * G + 15) % 30;
+  const I = H - f(H / 28) * (1 - f(29 / (H + 1)) * f((21 - G) / 11));
+  const J = (year + f(year / 4) + I + 2 - C + f(C / 4)) % 7;
+  const L = I - J;
+  const month = 3 + f((L + 40) / 44);
+  const day = L + 28 - 31 * f(month / 4);
+  return new Date(year, month - 1, day);
+}
+
+function addDaysToYMD(dateObj, days) {
+  const d = new Date(dateObj);
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getGermanHolidayOrWeekend(ymdStr) {
+  if (!ymdStr) return null;
+  const parts = ymdStr.split("-").map(Number);
+  if (parts.length !== 3) return null;
+  const [year, month, day] = parts;
+  const dateObj = new Date(year, month - 1, day);
+  const dayOfWeek = dateObj.getDay(); // 0 = Sunday, 6 = Saturday
+
+  const easter = getEasterSunday(year);
+  const holidays = {
+    [`${year}-01-01`]: "Neujahr",
+    [addDaysToYMD(easter, -2)]: "Karfreitag",
+    [addDaysToYMD(easter, 1)]: "Ostermontag",
+    [`${year}-05-01`]: "Tag der Arbeit",
+    [addDaysToYMD(easter, 39)]: "Christi Himmelfahrt",
+    [addDaysToYMD(easter, 50)]: "Pfingstmontag",
+    [`${year}-10-03`]: "Tag der Deutschen Einheit",
+    [`${year}-12-25`]: "1. Weihnachtstag",
+    [`${year}-12-26`]: "2. Weihnachtstag",
+  };
+
+  if (holidays[ymdStr]) {
+    return {
+      isSpecial: true,
+      type: "holiday",
+      label: `Feiertag in Deutschland (${holidays[ymdStr]})`,
+    };
+  }
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    return {
+      isSpecial: true,
+      type: "weekend",
+      label: dayOfWeek === 0 ? "Wochenende (Sonntag)" : "Wochenende (Samstag)",
+    };
+  }
+  return null;
+}
+
+// Reusable 24-Hour Tablet-Friendly Time Picker (never shows AM/PM)
+function TimePicker24({ value, onChange, required, className }) {
+  const [hour = "", minute = ""] = value ? value.split(":") : ["", ""];
+
+  const handleHourChange = (e) => {
+    const newH = e.target.value;
+    if (!newH) {
+      onChange("");
+    } else {
+      onChange(`${newH}:${minute || "00"}`);
+    }
+  };
+
+  const handleMinuteChange = (e) => {
+    const newM = e.target.value;
+    if (!newM) {
+      onChange(hour ? `${hour}:00` : "");
+    } else {
+      onChange(`${hour || "00"}:${newM}`);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <select
+        value={hour}
+        onChange={handleHourChange}
+        required={required}
+        className={className}
+        aria-label="Stunde (24h)"
+      >
+        <option value="">Std.</option>
+        {HOURS_24.map((h) => (
+          <option key={h} value={h}>
+            {h} Uhr
+          </option>
+        ))}
+      </select>
+      <select
+        value={minute}
+        onChange={handleMinuteChange}
+        required={required}
+        className={className}
+        aria-label="Minute"
+      >
+        <option value="">Min.</option>
+        {MINUTES_60.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export default function UnifiedEmployeeDashboard({ user, onLogout }) {
+  // 10-minute inactivity & expired token logout with live countdown timer
+  const { formattedTime, isWarning } = useInactivityLogout(onLogout, true);
+
   const [rolePromptOpen, setRolePromptOpen] = useState(true);
   const [activeRole, setActiveRole] = useState(
     user.role === "codriver" ? "codriver" : "driver",
@@ -84,10 +215,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
   const [isInspectionOpen, setIsInspectionOpen] = useState(false);
   const [pendingPayload, setPendingPayload] = useState(null);
 
-  const [duplicateConfirmModal, setDuplicateConfirmModal] = useState({
+  const [specialDayModal, setSpecialDayModal] = useState({
     open: false,
-    duplicates: [],
-    pendingAction: null,
+    reason: "",
+    date: "",
     payload: null,
   });
 
@@ -341,6 +472,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
     setSuccessMessage("");
 
     if (shiftType === "regulär") {
+      if (!formData.shift_start || !formData.shift_end) {
+        setError("Bitte Schichtbeginn und Schichtende (24h) auswählen.");
+        return;
+      }
       if (getCityCount(formData.tour) < 2) {
         setError(
           "Bitte mindestens zwei Städte für die Tour eingeben (z.B. Berlin - München).",
@@ -348,7 +483,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
         return;
       }
       if (!formData.kfz) {
-        setError("Bitte KFZ angeben.");
+        setError("Bitte ein KFZ Kennzeichen aus der Liste auswählen.");
         return;
       }
 
@@ -369,6 +504,14 @@ export default function UnifiedEmployeeDashboard({ user }) {
         }
       }
 
+      const existingEntries = findExistingEntriesOnDates([formData.date]);
+      if (existingEntries.length > 0) {
+        setError(
+          `Am ${formData.date} existiert bereits ein Eintrag. Pro Tag darf nur eine Schicht eingereicht werden.`,
+        );
+        return;
+      }
+
       const isDriver = activeRole === "driver";
       const payload = {
         ...formData,
@@ -382,12 +525,12 @@ export default function UnifiedEmployeeDashboard({ user }) {
         role_played: activeRole,
       };
 
-      const existingEntries = findExistingEntriesOnDates([formData.date]);
-      if (existingEntries.length > 0) {
-        setDuplicateConfirmModal({
+      const specialDay = getGermanHolidayOrWeekend(formData.date);
+      if (specialDay) {
+        setSpecialDayModal({
           open: true,
-          duplicates: existingEntries,
-          pendingAction: "inspection",
+          reason: specialDay.label,
+          date: formData.date,
           payload,
         });
         return;
@@ -407,6 +550,16 @@ export default function UnifiedEmployeeDashboard({ user }) {
         return;
       }
 
+      const existingEntries = findExistingEntriesOnDates(
+        getDatesBetween(startDate, endDate),
+      );
+      if (existingEntries.length > 0) {
+        setError(
+          "In diesem Zeitraum existiert bereits mindestens ein Eintrag. Pro Tag ist nur ein Eintrag erlaubt.",
+        );
+        return;
+      }
+
       const payload = {
         ...formData,
         date: startDate,
@@ -417,37 +570,16 @@ export default function UnifiedEmployeeDashboard({ user }) {
         status: "pending",
       };
 
-      const existingEntries = findExistingEntriesOnDates(
-        getDatesBetween(startDate, endDate),
-      );
-      if (existingEntries.length > 0) {
-        setDuplicateConfirmModal({
-          open: true,
-          duplicates: existingEntries,
-          pendingAction: "directSubmit",
-          payload,
-        });
-        return;
-      }
-
       submitShift(payload);
     }
   };
 
-  const handleConfirmDuplicateProceed = () => {
-    const { pendingAction, payload } = duplicateConfirmModal;
-    setDuplicateConfirmModal({
-      open: false,
-      duplicates: [],
-      pendingAction: null,
-      payload: null,
-    });
-
-    if (pendingAction === "inspection") {
+  const handleConfirmSpecialDay = () => {
+    const { payload } = specialDayModal;
+    setSpecialDayModal({ open: false, reason: "", date: "", payload: null });
+    if (payload) {
       setPendingPayload(payload);
       setIsInspectionOpen(true);
-    } else if (pendingAction === "directSubmit") {
-      submitShift(payload);
     }
   };
 
@@ -459,7 +591,6 @@ export default function UnifiedEmployeeDashboard({ user }) {
     ? "focus:border-blue-700 focus:ring-2 focus:ring-blue-600/25"
     : "focus:border-teal-700 focus:ring-2 focus:ring-teal-600/25";
 
-  // Compact High-Brightness All-Weather Form Styling (Balanced for Web + Tablet)
   const inputClassName = `w-full bg-white border-2 border-slate-400 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-bold text-slate-950 placeholder-slate-400 shadow-sm outline-none transition [color-scheme:light] ${activeFocusRingClass}`;
   const labelClassName =
     "block text-xs sm:text-sm font-extrabold text-slate-900 mb-1.5";
@@ -474,19 +605,51 @@ export default function UnifiedEmployeeDashboard({ user }) {
         }}
       />
 
-      <DuplicateShiftModal
-        isOpen={duplicateConfirmModal.open}
-        duplicates={duplicateConfirmModal.duplicates}
-        onCancel={() =>
-          setDuplicateConfirmModal({
-            open: false,
-            duplicates: [],
-            pendingAction: null,
-            payload: null,
-          })
-        }
-        onConfirm={handleConfirmDuplicateProceed}
-      />
+      {/* German Holiday / Weekend Confirmation Modal */}
+      {specialDayModal.open && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-white text-slate-950 border-2 border-amber-500 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 bg-amber-100 rounded-xl border border-amber-400 shrink-0">
+                <AlertTriangle className="text-amber-700" size={24} />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-950">
+                  Hinweis: {specialDayModal.reason}
+                </h3>
+                <p className="text-sm font-semibold text-slate-700 mt-1">
+                  Das gewählte Datum ({specialDayModal.date}) ist ein{" "}
+                  <span className="font-black">{specialDayModal.reason}</span>.
+                  Möchtest du diese Schicht trotzdem eintragen?
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSpecialDayModal({
+                    open: false,
+                    reason: "",
+                    date: "",
+                    payload: null,
+                  })
+                }
+                className="py-3 px-4 rounded-xl border-2 border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-900 font-extrabold text-sm cursor-pointer"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSpecialDay}
+                className="py-3 px-4 rounded-xl border-2 border-amber-700 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm cursor-pointer"
+              >
+                Ja, eintragen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showBanner && unreadNotificationsCount > 0 && (
         <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-slate-950">
@@ -601,6 +764,22 @@ export default function UnifiedEmployeeDashboard({ user }) {
           >
             <KeyRound size={15} className="text-blue-400" /> Passwort
           </button>
+
+          {/* Live 10-minute inactivity countdown timer */}
+          <div
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-extrabold tabular-nums ${
+              isWarning
+                ? "bg-red-950 border-red-500 text-red-300 animate-pulse"
+                : "bg-slate-900 border-slate-600 text-slate-200"
+            }`}
+            title="Automatische Abmeldung bei Inaktivität (10 Min.)"
+          >
+            <Clock
+              size={15}
+              className={isWarning ? "text-red-400" : "text-emerald-400"}
+            />
+            <span>{formattedTime}</span>
+          </div>
         </div>
       </div>
 
@@ -766,10 +945,10 @@ export default function UnifiedEmployeeDashboard({ user }) {
         <form onSubmit={handlePreSubmit} className="space-y-4">
           {shiftType === "regulär" ? (
             <>
-              {/* Section 1: Date & Shift Times */}
+              {/* Section 1: Date & 24h Shift Times */}
               <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 space-y-3">
                 <h4 className="text-xs uppercase tracking-wider font-black text-slate-700 border-b border-slate-300 pb-1.5">
-                  1. Datum & Arbeitszeit
+                  1. Datum & Arbeitszeit (24-Stunden)
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   <div>
@@ -784,23 +963,27 @@ export default function UnifiedEmployeeDashboard({ user }) {
                     />
                   </div>
                   <div>
-                    <label className={labelClassName}>Schichtbeginn *</label>
-                    <input
-                      type="time"
-                      name="shift_start"
+                    <label className={labelClassName}>
+                      Schichtbeginn (24h) *
+                    </label>
+                    <TimePicker24
                       value={formData.shift_start}
-                      onChange={handleChange}
+                      onChange={(val) =>
+                        setFormData((prev) => ({ ...prev, shift_start: val }))
+                      }
                       required
                       className={inputClassName}
                     />
                   </div>
                   <div>
-                    <label className={labelClassName}>Schichtende *</label>
-                    <input
-                      type="time"
-                      name="shift_end"
+                    <label className={labelClassName}>
+                      Schichtende (24h) *
+                    </label>
+                    <TimePicker24
                       value={formData.shift_end}
-                      onChange={handleChange}
+                      onChange={(val) =>
+                        setFormData((prev) => ({ ...prev, shift_end: val }))
+                      }
                       required
                       className={inputClassName}
                     />
@@ -808,7 +991,7 @@ export default function UnifiedEmployeeDashboard({ user }) {
                 </div>
               </div>
 
-              {/* Section 2: Route & Vehicle */}
+              {/* Section 2: Route & Vehicle Dropdown */}
               <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 space-y-3">
                 <h4 className="text-xs uppercase tracking-wider font-black text-slate-700 border-b border-slate-300 pb-1.5">
                   2. Strecke & Fahrzeug
@@ -830,15 +1013,20 @@ export default function UnifiedEmployeeDashboard({ user }) {
                   </div>
                   <div>
                     <label className={labelClassName}>KFZ Kennzeichen *</label>
-                    <input
-                      type="text"
+                    <select
                       name="kfz"
                       value={formData.kfz}
                       onChange={handleChange}
-                      placeholder="B-AB-1234"
                       required
-                      className={`${inputClassName} uppercase`}
-                    />
+                      className={inputClassName}
+                    >
+                      <option value="">-- Bitte Fahrzeug wählen --</option>
+                      {VEHICLE_OPTIONS.map((plate) => (
+                        <option key={plate} value={plate}>
+                          {plate}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 

@@ -42,6 +42,7 @@ import AdminDamageAlertsWidget, {
 import VehiclePerformanceView from "../components/admin/VehiclePerformanceView.jsx";
 import { formatDate, toCleanDate } from "../utils/dateUtils.js";
 import { isFreeEntry } from "../utils/shiftUtils.js";
+import { useInactivityLogout } from "../hooks/useInactivityLogout.js";
 
 const getDecimalHours = (start, end) => {
   if (!start || !end) return 0;
@@ -207,7 +208,10 @@ const groupByEmployeeWeek = (shiftsArray = []) => {
   });
 };
 
-export default function AdminDashboard() {
+export default function AdminDashboard({ onLogout }) {
+  // Silent 10-minute inactivity & expired token logout (no visible timer)
+  useInactivityLogout(onLogout, true);
+
   const [driverShifts, setDriverShifts] = useState([]);
   const [coDriverShifts, setCoDriverShifts] = useState([]);
   const [allUnifiedShifts, setAllUnifiedShifts] = useState([]);
