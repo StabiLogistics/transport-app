@@ -9,7 +9,9 @@ import {
   Euro,
   TrendingUp,
   Clock,
+  Truck,
 } from "lucide-react";
+import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 
 const MONTH_NAMES = [
   "Januar",
@@ -27,6 +29,8 @@ const MONTH_NAMES = [
 ];
 
 const FUEL_PRICE_PER_LITER = 1.75;
+
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
 
 const isFreeEntry = (item) => {
   if (!item) return false;
@@ -49,6 +53,7 @@ export default function AttendanceTrendWidget() {
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [selectedMonth, setSelectedMonth] = useState("all");
+  const [selectedKfz, setSelectedKfz] = useState("all");
   const [activeView, setActiveView] = useState("attendance");
 
   const [monthlyStats, setMonthlyStats] = useState([]);
@@ -67,12 +72,9 @@ export default function AttendanceTrendWidget() {
     setLoading(true);
     try {
       const token = localStorage.getItem("token");
-      const res = await axios.get(
-        "http://localhost:5001/api/admin/attendance-summary",
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      );
+      const res = await axios.get(`${API_BASE}/admin/attendance-summary`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
       if (res.data.success) {
         const users = res.data.users || [];
@@ -99,6 +101,9 @@ export default function AttendanceTrendWidget() {
           const shifts = user.allShifts || [];
           shifts.forEach((s) => {
             if (!s.date || isFreeEntry(s)) return;
+            if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+              return;
+            }
             const [y, m] = s.date.split("-");
             if (parseInt(y, 10) === parseInt(selectedYear, 10)) {
               const mIdx = parseInt(m, 10) - 1;
@@ -125,7 +130,10 @@ export default function AttendanceTrendWidget() {
                       )
                     : 0);
                 const liters = parseFloat(s.liters) || 0;
-                const cost = liters * FUEL_PRICE_PER_LITER;
+                const cost =
+                  parseFloat(s.fuel_cost) > 0
+                    ? parseFloat(s.fuel_cost)
+                    : liters * FUEL_PRICE_PER_LITER;
 
                 if (isHoliday) {
                   statsMap[mIdx].holidays += 1;
@@ -165,7 +173,7 @@ export default function AttendanceTrendWidget() {
     } finally {
       setLoading(false);
     }
-  }, [selectedYear]);
+  }, [selectedYear, selectedKfz]);
 
   useEffect(() => {
     fetchYearlyTrends();
@@ -221,6 +229,24 @@ export default function AttendanceTrendWidget() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300 shadow-sm">
+            <Truck size={14} className="text-teal-400" />
+            <select
+              value={selectedKfz}
+              onChange={(e) => setSelectedKfz(e.target.value)}
+              className="bg-transparent text-white focus:outline-none cursor-pointer font-semibold"
+            >
+              <option value="all" className="bg-slate-900">
+                Alle Fahrzeuge ({FLEET_VEHICLES.length})
+              </option>
+              {FLEET_VEHICLES.map((plate) => (
+                <option key={plate} value={plate} className="bg-slate-900">
+                  {plate}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300 shadow-sm">
             <Clock size={14} className="text-teal-400" />
             <select

@@ -2,12 +2,12 @@ import React, { useState, useMemo } from "react";
 import {
   X,
   Gauge,
-  Calendar,
-  Filter,
   Users,
+  Truck,
   CalendarDays,
   CalendarRange,
 } from "lucide-react";
+import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 
 const getISOWeekInfo = (dateObj) => {
   const target = new Date(
@@ -31,11 +31,12 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
   // "daily" | "weekly" | "months" | "yearly" | "custom"
   const [viewMode, setViewMode] = useState("months");
   const [selectedDriver, setSelectedDriver] = useState("all");
+  const [selectedKfz, setSelectedKfz] = useState("all");
   const [groupByDriver, setGroupByDriver] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  // Filter out non-working leave rows and apply selected driver filter
+  // Filter out non-working leave rows and apply selected driver + KFZ filters
   const validWorkingShifts = useMemo(() => {
     return driverShifts.filter((s) => {
       if (!s.date) return false;
@@ -53,9 +54,12 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
       if (selectedDriver !== "all" && getDriverName(s) !== selectedDriver) {
         return false;
       }
+      if (selectedKfz !== "all" && normalizeKfz(s.kfz) !== selectedKfz) {
+        return false;
+      }
       return true;
     });
-  }, [driverShifts, selectedDriver]);
+  }, [driverShifts, selectedDriver, selectedKfz]);
 
   const driverOptions = useMemo(() => {
     const names = new Set();
@@ -131,7 +135,6 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
         key = String(y);
         label = `Jahr ${y}`;
       } else {
-        // Default: months
         key = `${y}-${String(m).padStart(2, "0")}`;
         label = `${monthNames[(m || 1) - 1]} ${y}`;
       }
@@ -201,8 +204,8 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
                 Driven Kilometers Analytics
               </h3>
               <p className="text-slate-400 text-xs">
-                Kilometerleistung nach Tag, Woche, Monat, Jahr oder pro Fahrer
-                auswerten.
+                Kilometerleistung nach Tag, Woche, Monat, Jahr, Fahrer oder
+                Fahrzeug auswerten.
               </p>
             </div>
           </div>
@@ -214,7 +217,7 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
           </button>
         </div>
 
-        {/* Filter Bar: Time Granularity + Pro Fahrer */}
+        {/* Filter Bar: Time Granularity + Pro Fahrer + KFZ */}
         <div className="border-b border-slate-700 bg-slate-800/95 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
           {/* Period Buttons */}
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700">
@@ -239,8 +242,26 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
             ))}
           </div>
 
-          {/* Pro Fahrer Controls */}
+          {/* Pro Fahrer & KFZ Controls */}
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
+              <Truck size={14} className="text-emerald-400" />
+              <select
+                value={selectedKfz}
+                onChange={(e) => setSelectedKfz(e.target.value)}
+                className="bg-transparent text-xs text-white font-semibold outline-none cursor-pointer"
+              >
+                <option value="all" className="bg-slate-900">
+                  Alle Fahrzeuge ({FLEET_VEHICLES.length})
+                </option>
+                {FLEET_VEHICLES.map((plate) => (
+                  <option key={plate} value={plate} className="bg-slate-900">
+                    {plate}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
               <Users size={14} className="text-blue-400" />
               <select

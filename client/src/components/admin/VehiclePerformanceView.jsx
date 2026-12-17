@@ -1,16 +1,6 @@
 import React, { useState, useMemo } from "react";
-import {
-  Truck,
-  Search,
-  Activity,
-  Fuel,
-  Euro,
-  Gauge,
-  AlertTriangle,
-  CheckCircle2,
-  Award,
-  Info,
-} from "lucide-react";
+import { Truck, Search, Activity, Fuel, Euro, Award } from "lucide-react";
+import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 
 const formatDate = (isoString) => {
   if (!isoString) return "";
@@ -98,6 +88,20 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
   const { vehicleStats, fleetBenchmarks } = useMemo(() => {
     const map = {};
 
+    // Always include all 4 fleet vehicles even if they have 0 shifts in the selected period
+    FLEET_VEHICLES.forEach((plate) => {
+      map[plate] = {
+        kfz: plate,
+        totalKm: 0,
+        totalFuel: 0,
+        totalFuelCost: 0,
+        shiftCount: 0,
+        failedInspections: 0,
+        photoDamagesCount: 0,
+        shiftsList: [],
+      };
+    });
+
     filteredShiftsByTime.forEach((s) => {
       if (
         !s.kfz ||
@@ -108,7 +112,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         return;
       }
 
-      const kfzKey = String(s.kfz).trim().toUpperCase();
+      const kfzKey = normalizeKfz(s.kfz);
 
       if (!map[kfzKey]) {
         map[kfzKey] = {
@@ -175,7 +179,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
 
     filteredDamagesByTime.forEach((d) => {
       if (!d.kfz || String(d.kfz).toUpperCase() === "N/A") return;
-      const kfzKey = String(d.kfz).trim().toUpperCase();
+      const kfzKey = normalizeKfz(d.kfz);
       if (map[kfzKey]) {
         map[kfzKey].photoDamagesCount += 1;
       }
@@ -227,7 +231,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
       );
 
       // 2. Fuel Efficiency Score (Max 30 pts)
-      let efficiencyScore = 24; // neutral baseline if no fuel logged yet
+      let efficiencyScore = 24;
       if (item.totalKm > 0 && avgConsumptionNum > 0) {
         const ratio = fleetAvgConsumption / avgConsumptionNum;
         efficiencyScore = Math.min(30, Math.max(0, Math.round(ratio * 24)));
@@ -445,7 +449,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
           <Search size={18} className="text-slate-400 ml-1" />
           <input
             type="text"
-            placeholder="Nach KFZ-Kennzeichen filtern (z.B. B-AB-1234)..."
+            placeholder="Nach KFZ-Kennzeichen filtern (z.B. B - CW 8201)..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="bg-transparent border-none outline-none text-xs text-white w-full placeholder-slate-500"
@@ -632,66 +636,72 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
           </div>
 
           <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-            {selectedKfz.shiftsList.map((s, idx) => {
-              const tourStr = (s.tour || "").toLowerCase();
-              const remark = (s.bemerkung || "").toLowerCase();
-              const isHoliday =
-                s.shift_type === "urlaub" ||
-                tourStr.includes("urlaub") ||
-                remark.includes("urlaub");
-              const isSick =
-                s.shift_type === "krank" ||
-                tourStr.includes("krank") ||
-                remark.includes("krank");
-              const empName = getEmployeeName(s);
-              const shiftFuelCost =
-                parseFloat(s.fuel_cost || 0) > 0
-                  ? parseFloat(s.fuel_cost).toFixed(2)
-                  : s.liters
-                    ? (parseFloat(s.liters) * 1.75).toFixed(2)
-                    : null;
+            {selectedKfz.shiftsList.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-4">
+                Noch keine Einsätze für dieses Fahrzeug im gewählten Zeitraum.
+              </p>
+            ) : (
+              selectedKfz.shiftsList.map((s, idx) => {
+                const tourStr = (s.tour || "").toLowerCase();
+                const remark = (s.bemerkung || "").toLowerCase();
+                const isHoliday =
+                  s.shift_type === "urlaub" ||
+                  tourStr.includes("urlaub") ||
+                  remark.includes("urlaub");
+                const isSick =
+                  s.shift_type === "krank" ||
+                  tourStr.includes("krank") ||
+                  remark.includes("krank");
+                const empName = getEmployeeName(s);
+                const shiftFuelCost =
+                  parseFloat(s.fuel_cost || 0) > 0
+                    ? parseFloat(s.fuel_cost).toFixed(2)
+                    : s.liters
+                      ? (parseFloat(s.liters) * 1.75).toFixed(2)
+                      : null;
 
-              return (
-                <div
-                  key={s.id || idx}
-                  className="bg-slate-800 border border-slate-700/60 p-3 rounded-xl flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <span className="font-bold text-white block">
-                      {formatDate(s.date)}
-                    </span>
-                    <span className="text-slate-400 text-[11px]">
-                      {empName} —{" "}
-                      <strong className="text-slate-200">
-                        {isHoliday
-                          ? "Urlaub"
-                          : isSick
-                            ? "Krankmeldung"
-                            : `Tour: ${s.tour}`}
-                      </strong>
-                    </span>
+                return (
+                  <div
+                    key={s.id || idx}
+                    className="bg-slate-800 border border-slate-700/60 p-3 rounded-xl flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-white block">
+                        {formatDate(s.date)}
+                      </span>
+                      <span className="text-slate-400 text-[11px]">
+                        {empName} —{" "}
+                        <strong className="text-slate-200">
+                          {isHoliday
+                            ? "Urlaub"
+                            : isSick
+                              ? "Krankmeldung"
+                              : `Tour: ${s.tour}`}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      {!isHoliday && !isSick ? (
+                        <span className="font-semibold text-blue-300 block">
+                          {s.drove_km
+                            ? `${s.drove_km} km`
+                            : `${s.abfahrt_km || 0} - ${s.ankunft_km || 0} km`}
+                        </span>
+                      ) : (
+                        <span className="text-amber-400 font-semibold">
+                          Abwesend
+                        </span>
+                      )}
+                      {Number(s.liters) > 0 && (
+                        <span className="text-[10px] text-amber-300 block">
+                          {s.liters} L (€ {shiftFuelCost})
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-right">
-                    {!isHoliday && !isSick ? (
-                      <span className="font-semibold text-blue-300 block">
-                        {s.drove_km
-                          ? `${s.drove_km} km`
-                          : `${s.abfahrt_km || 0} - ${s.ankunft_km || 0} km`}
-                      </span>
-                    ) : (
-                      <span className="text-amber-400 font-semibold">
-                        Abwesend
-                      </span>
-                    )}
-                    {Number(s.liters) > 0 && (
-                      <span className="text-[10px] text-amber-300 block">
-                        {s.liters} L (€ {shiftFuelCost})
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       )}
