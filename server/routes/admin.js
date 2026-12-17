@@ -470,13 +470,13 @@ router.get(
 router.get("/pending-leaves", verifyToken, verifyAdmin, async (req, res) => {
   try {
     const vacationsPending = await pool.query(
-      `SELECT v.id, v.date, 'urlaub' AS shift_type, v.bemerkung, COALESCE(v.approval_status, v.status, 'pending') AS approval_status, u.name AS "userName", 'driver' AS role, 'vacations' AS source_table
-       FROM vacations v JOIN users u ON v.employee_id = u.id WHERE COALESCE(v.approval_status, v.status) = 'pending'`,
+      `SELECT v.id, v.date, 'urlaub' AS shift_type, v.bemerkung, COALESCE(v.approval_status, 'pending') AS approval_status, u.name AS "userName", 'driver' AS role, 'vacations' AS source_table
+       FROM vacations v JOIN users u ON v.employee_id = u.id WHERE COALESCE(v.approval_status, 'pending') = 'pending'`,
     );
 
     const sickPending = await pool.query(
-      `SELECT s.id, s.date, 'krank' AS shift_type, s.bemerkung, COALESCE(s.approval_status, s.status, 'pending') AS approval_status, u.name AS "userName", 'driver' AS role, 'sick_leaves' AS source_table
-       FROM sick_leaves s JOIN users u ON s.employee_id = u.id WHERE COALESCE(s.approval_status, s.status) = 'pending'`,
+      `SELECT s.id, s.date, 'krank' AS shift_type, s.bemerkung, COALESCE(s.approval_status, 'pending') AS approval_status, u.name AS "userName", 'driver' AS role, 'sick_leaves' AS source_table
+       FROM sick_leaves s JOIN users u ON s.employee_id = u.id WHERE COALESCE(s.approval_status, 'pending') = 'pending'`,
     );
 
     const pendingRequests = [
