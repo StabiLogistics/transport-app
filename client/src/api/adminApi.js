@@ -81,3 +81,24 @@ export const deleteVehicleDamage = async (id) => {
   const res = await apiClient.delete(`/admin/vehicle-damages/${id}`);
   return res.data;
 };
+
+// KFZ / Fleet Vehicles API
+export const getAdminVehicles = async () => {
+  const res = await apiClient.get("/admin/kfz");
+  return res.data;
+};
+
+export const createAdminVehicle = async (payload) => {
+  const res = await apiClient.post("/admin/kfz", payload);
+  return res.data;
+};
+
+export const updateAdminVehicle = async (id, payload) => {
+  const res = await apiClient.put(`/admin/kfz/${id}`, payload);
+  return res.data;
+};
+
+export const deleteAdminVehicle = async (id) => {
+  const res = await apiClient.delete(`/admin/kfz/${id}`);
+  return res.data;
+};

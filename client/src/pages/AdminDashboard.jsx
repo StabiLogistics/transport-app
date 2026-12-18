@@ -27,6 +27,7 @@ import {
   deleteAdminShift,
   updateAdminShift,
   createAdminUser,
+  getAdminKfz,
 } from "../api/adminApi";
 import UserManagement from "../components/admin/UserManagement.jsx";
 import DrivenAnalyticsModal from "../components/analytics/DrivenAnalyticsModal.jsx";
@@ -215,6 +216,7 @@ export default function AdminDashboard({ onLogout }) {
   const [driverShifts, setDriverShifts] = useState([]);
   const [coDriverShifts, setCoDriverShifts] = useState([]);
   const [allUnifiedShifts, setAllUnifiedShifts] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
   const [kpis, setKpis] = useState({
     totalKm: 0,
     totalFuel: 0,
@@ -243,7 +245,7 @@ export default function AdminDashboard({ onLogout }) {
   const [modalWeekOffset, setModalWeekOffset] = useState(0);
   const [modalRoleFilter, setModalRoleFilter] = useState("all");
 
-  // NEW: Table period filter ("upcoming" shows current month + all future weeks)
+  // Table period filter ("upcoming" shows current month + all future weeks)
   const [tableRangeFilter, setTableRangeFilter] = useState("upcoming");
 
   const [editingShift, setEditingShift] = useState(null);
@@ -307,9 +309,12 @@ export default function AdminDashboard({ onLogout }) {
     setError("");
 
     try {
-      const [data, damagesData] = await Promise.all([
+      const [data, damagesData, kfzData] = await Promise.all([
         getAdminKpis(),
         getVehicleDamages().catch(() => null),
+        typeof getAdminKfz === "function"
+          ? getAdminKfz().catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const summary = data.companySummary || {};
@@ -321,6 +326,10 @@ export default function AdminDashboard({ onLogout }) {
         }));
 
       setAllUnifiedShifts(allShifts);
+
+      if (kfzData?.vehicles) {
+        setVehicles(kfzData.vehicles);
+      }
 
       if (damagesData?.damages) {
         setReportedDamages(damagesData.damages);
@@ -524,7 +533,7 @@ export default function AdminDashboard({ onLogout }) {
     };
   }, [modalWeekOffset]);
 
-  // Updated: Supports "upcoming" (current month + future weeks), "all", and "currentMonth"
+  // Supports "upcoming" (current month + future weeks), "all", and "currentMonth"
   const displayedWeeklyGroups = useMemo(() => {
     const filteredShifts = allUnifiedShifts.filter((s) => {
       if (!s.date || isFreeEntry(s)) return false;
@@ -691,6 +700,7 @@ export default function AdminDashboard({ onLogout }) {
         <VehiclePerformanceView
           shifts={allUnifiedShifts}
           damages={reportedDamages}
+          vehicles={vehicles}
         />
       ) : (
         <>
@@ -1898,18 +1908,21 @@ export default function AdminDashboard({ onLogout }) {
       {showFuelModal && (
         <FuelAnalyticsModal
           driverShifts={allUnifiedShifts}
+          vehicles={vehicles}
           onClose={() => setShowFuelModal(false)}
         />
       )}
       {showAvgConsumptionModal && (
         <AvgConsumptionAnalyticsModal
           driverShifts={allUnifiedShifts}
+          vehicles={vehicles}
           onClose={() => setShowAvgConsumptionModal(false)}
         />
       )}
       {showDrivenModal && (
         <DrivenAnalyticsModal
           driverShifts={allUnifiedShifts}
+          vehicles={vehicles}
           onClose={() => setShowDrivenModal(false)}
         />
       )}

@@ -32,3 +32,8 @@ export const uploadDamagePhoto = async (formData) => {
 export const getReportedDamages = async () => {
   return { success: true, damages: [] };
 };
+
+export const getVehicles = async () => {
+  const res = await apiClient.get("/kfz");
+  return res.data;
+};
