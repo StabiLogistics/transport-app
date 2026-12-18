@@ -49,7 +49,7 @@ const isFreeEntry = (item) => {
   );
 };
 
-export default function AttendanceTrendWidget() {
+export default function AttendanceTrendWidget({ vehicles = [] }) {
   const [loading, setLoading] = useState(false);
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(currentYear);
@@ -59,6 +59,7 @@ export default function AttendanceTrendWidget() {
   const [availableYears, setAvailableYears] = useState(() =>
     Array.from({ length: 6 }, (_, i) => currentYear + 1 - i),
   );
+  const [vehicleList, setVehicleList] = useState(FLEET_VEHICLES);
 
   const [monthlyStats, setMonthlyStats] = useState([]);
   const [yearlyTotals, setYearlyTotals] = useState({
@@ -70,18 +71,42 @@ export default function AttendanceTrendWidget() {
     cost: 0,
   });
 
+  useEffect(() => {
+    if (vehicles && vehicles.length > 0) {
+      const plates = vehicles.map((v) =>
+        typeof v === "string" ? v : v.kennzeichen,
+      );
+      setVehicleList(
+        Array.from(new Set([...plates, ...FLEET_VEHICLES])).sort(),
+      );
+    }
+  }, [vehicles]);
+
   const fetchYearlyTrends = useCallback(async () => {
     setLoading(true);
     try {
       const token = localStorage.getItem("token");
-      const res = await axios.get(`${API_BASE}/admin/attendance-summary`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const [res, kfzRes] = await Promise.all([
+        axios.get(`${API_BASE}/admin/attendance-summary`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        axios
+          .get(`${API_BASE}/admin/kfz`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          .catch(() => null),
+      ]);
+
+      if (kfzRes?.data?.vehicles?.length > 0) {
+        const dbPlates = kfzRes.data.vehicles.map((v) => v.kennzeichen);
+        setVehicleList(
+          Array.from(new Set([...dbPlates, ...FLEET_VEHICLES])).sort(),
+        );
+      }
 
       if (res.data.success) {
         const users = res.data.users || [];
 
-        // Collect all years present in data + default range including next year (e.g. 2027)
         const yearSet = new Set(
           Array.from({ length: 6 }, (_, i) => currentYear + 1 - i),
         );
@@ -254,9 +279,9 @@ export default function AttendanceTrendWidget() {
               className="bg-transparent text-white focus:outline-none cursor-pointer font-semibold"
             >
               <option value="all" className="bg-slate-900">
-                Alle Fahrzeuge ({FLEET_VEHICLES.length})
+                Alle Fahrzeuge ({vehicleList.length})
               </option>
-              {FLEET_VEHICLES.map((plate) => (
+              {vehicleList.map((plate) => (
                 <option key={plate} value={plate} className="bg-slate-900">
                   {plate}
                 </option>

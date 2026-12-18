@@ -1,7 +1,19 @@
-import React, { useState, useMemo } from "react";
-import { Truck, Search, Activity, Fuel, Euro, Award } from "lucide-react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
+import axios from "axios";
+import {
+  Truck,
+  Search,
+  Activity,
+  Fuel,
+  Euro,
+  Award,
+  Plus,
+  X,
+} from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 import { formatDate, toCleanDate } from "../../utils/dateUtils";
+
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
 
 const getEmployeeName = (s) => {
   return (
@@ -54,6 +66,19 @@ const isWithinTimeFilter = (
   return true;
 };
 
+const EMPTY_VEHICLE_FORM = {
+  kennzeichen: "",
+  brand: "",
+  model: "",
+  year: "",
+  vin: "",
+  fuel_type: "Diesel",
+  initial_km: "",
+  tuev_date: "",
+  status: "active",
+  notes: "",
+};
+
 export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
   const [selectedKfz, setSelectedKfz] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -65,6 +90,65 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
   const [selectedYear, setSelectedYear] = useState(
     String(new Date().getFullYear()),
   );
+
+  // DB vehicles state + Add Vehicle Modal state
+  const [dbVehicles, setDbVehicles] = useState([]);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [vehicleForm, setVehicleForm] = useState(EMPTY_VEHICLE_FORM);
+  const [vehicleError, setVehicleError] = useState("");
+  const [vehicleSuccess, setVehicleSuccess] = useState("");
+  const [savingVehicle, setSavingVehicle] = useState(false);
+
+  const fetchDbVehicles = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.get(`${API_BASE}/admin/kfz`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.data?.success && Array.isArray(res.data.vehicles)) {
+        setDbVehicles(res.data.vehicles);
+      }
+    } catch (err) {
+      console.warn("Could not load KFZ list from DB:", err.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDbVehicles();
+  }, [fetchDbVehicles]);
+
+  const handleCreateVehicle = async (e) => {
+    e.preventDefault();
+    setVehicleError("");
+    setVehicleSuccess("");
+    setSavingVehicle(true);
+
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.post(`${API_BASE}/admin/kfz`, vehicleForm, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (res.data?.success) {
+        setVehicleSuccess(
+          `Fahrzeug "${res.data.vehicle.kennzeichen}" erfolgreich gespeichert!`,
+        );
+        setVehicleForm(EMPTY_VEHICLE_FORM);
+        await fetchDbVehicles();
+
+        setTimeout(() => {
+          setShowAddModal(false);
+          setVehicleSuccess("");
+        }, 1200);
+      }
+    } catch (err) {
+      setVehicleError(
+        err.response?.data?.error || "Fehler beim Speichern des Fahrzeugs.",
+      );
+    } finally {
+      setSavingVehicle(false);
+    }
+  };
 
   const filteredShiftsByTime = useMemo(() => {
     return shifts.filter((s) =>
@@ -80,10 +164,14 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
 
   const { vehicleStats, fleetBenchmarks } = useMemo(() => {
     const map = {};
+    const metaByPlate = {};
 
-    FLEET_VEHICLES.forEach((plate) => {
-      map[plate] = {
-        kfz: plate,
+    dbVehicles.forEach((v) => {
+      const key = normalizeKfz(v.kennzeichen);
+      metaByPlate[key] = v;
+      map[key] = {
+        kfz: key,
+        meta: v,
         totalKm: 0,
         totalFuel: 0,
         totalFuelCost: 0,
@@ -92,6 +180,22 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         photoDamagesCount: 0,
         shiftsList: [],
       };
+    });
+
+    FLEET_VEHICLES.forEach((plate) => {
+      if (!map[plate]) {
+        map[plate] = {
+          kfz: plate,
+          meta: metaByPlate[plate] || null,
+          totalKm: 0,
+          totalFuel: 0,
+          totalFuelCost: 0,
+          shiftCount: 0,
+          failedInspections: 0,
+          photoDamagesCount: 0,
+          shiftsList: [],
+        };
+      }
     });
 
     filteredShiftsByTime.forEach((s) => {
@@ -109,6 +213,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
       if (!map[kfzKey]) {
         map[kfzKey] = {
           kfz: kfzKey,
+          meta: metaByPlate[kfzKey] || null,
           totalKm: 0,
           totalFuel: 0,
           totalFuelCost: 0,
@@ -282,7 +387,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
             : 0,
       },
     };
-  }, [filteredShiftsByTime, filteredDamagesByTime]);
+  }, [filteredShiftsByTime, filteredDamagesByTime, dbVehicles]);
 
   const filteredVehicles = useMemo(() => {
     const searched = vehicleStats.filter((v) =>
@@ -321,6 +426,18 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setVehicleError("");
+              setVehicleSuccess("");
+              setShowAddModal(true);
+            }}
+            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-lg shadow-emerald-600/20 border border-emerald-400/30 cursor-pointer"
+          >
+            <Plus size={15} />
+            <span>Fahrzeug hinzufügen</span>
+          </button>
+
           <div className="flex bg-slate-900 p-1 rounded-xl border border-slate-700">
             {[
               { id: "all", label: "Alle" },
@@ -370,6 +487,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </div>
       </div>
 
+      {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3.5 flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center border border-blue-500/20">
@@ -428,6 +546,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </div>
       </div>
 
+      {/* Search & Sort */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1 flex items-center gap-3 bg-slate-900 p-3 rounded-xl border border-slate-700">
           <Search size={18} className="text-slate-400 ml-1" />
@@ -452,6 +571,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         </select>
       </div>
 
+      {/* Vehicle Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredVehicles.length === 0 ? (
           <div className="col-span-full p-8 text-center text-slate-500 text-xs">
@@ -481,9 +601,10 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
                     <span className="font-extrabold text-blue-400 text-base tracking-wide block">
                       {v.kfz}
                     </span>
-                    <span className="text-[11px] text-slate-400">
-                      {v.shiftCount} Einsätze • Note{" "}
-                      <strong className="text-white">{v.grade}</strong>
+                    <span className="text-[11px] text-slate-400 block">
+                      {v.meta?.brand || v.meta?.model
+                        ? `${v.meta.brand || ""} ${v.meta.model || ""}`.trim()
+                        : `${v.shiftCount} Einsätze • Note ${v.grade}`}
                     </span>
                   </div>
 
@@ -594,6 +715,7 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
         )}
       </div>
 
+      {/* Selected Vehicle History */}
       {selectedKfz && (
         <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -681,6 +803,224 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
                 );
               })
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Add Vehicle Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-800 border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl p-6 text-white">
+            <div className="flex justify-between items-center mb-4 border-b border-slate-700 pb-3">
+              <h3 className="text-lg font-bold flex items-center gap-2">
+                <Truck size={18} className="text-emerald-400" />
+                Neues Fahrzeug hinzufügen (KFZ)
+              </h3>
+              <button
+                onClick={() => setShowAddModal(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {vehicleError && (
+              <div className="mb-4 p-3 bg-red-500/10 border border-red-500/40 text-red-400 rounded-xl text-xs">
+                {vehicleError}
+              </div>
+            )}
+            {vehicleSuccess && (
+              <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 rounded-xl text-xs">
+                {vehicleSuccess}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateVehicle} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Kennzeichen *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="B - CW 8201"
+                    value={vehicleForm.kennzeichen}
+                    onChange={(e) =>
+                      setVehicleForm({
+                        ...vehicleForm,
+                        kennzeichen: e.target.value,
+                      })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Marke
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Mercedes-Benz"
+                    value={vehicleForm.brand}
+                    onChange={(e) =>
+                      setVehicleForm({ ...vehicleForm, brand: e.target.value })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Modell
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Sprinter 316"
+                    value={vehicleForm.model}
+                    onChange={(e) =>
+                      setVehicleForm({ ...vehicleForm, model: e.target.value })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Baujahr
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="2024"
+                    value={vehicleForm.year}
+                    onChange={(e) =>
+                      setVehicleForm({ ...vehicleForm, year: e.target.value })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Kraftstoffart
+                  </label>
+                  <select
+                    value={vehicleForm.fuel_type}
+                    onChange={(e) =>
+                      setVehicleForm({
+                        ...vehicleForm,
+                        fuel_type: e.target.value,
+                      })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  >
+                    <option value="Diesel">Diesel</option>
+                    <option value="Benzin">Benzin</option>
+                    <option value="Elektro">Elektro</option>
+                    <option value="Hybrid">Hybrid</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Start KM-Stand
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="0"
+                    value={vehicleForm.initial_km}
+                    onChange={(e) =>
+                      setVehicleForm({
+                        ...vehicleForm,
+                        initial_km: e.target.value,
+                      })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    TÜV / HU Datum
+                  </label>
+                  <input
+                    type="date"
+                    value={vehicleForm.tuev_date}
+                    onChange={(e) =>
+                      setVehicleForm({
+                        ...vehicleForm,
+                        tuev_date: e.target.value,
+                      })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={vehicleForm.status}
+                    onChange={(e) =>
+                      setVehicleForm({ ...vehicleForm, status: e.target.value })
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  >
+                    <option value="active">Aktiv</option>
+                    <option value="maintenance">Werkstatt</option>
+                    <option value="inactive">Inaktiv</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">
+                  FIN / Fahrgestellnummer (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="WDB906635..."
+                  value={vehicleForm.vin}
+                  onChange={(e) =>
+                    setVehicleForm({ ...vehicleForm, vin: e.target.value })
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">
+                  Notizen (Optional)
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="Besondere Hinweise zum Fahrzeug..."
+                  value={vehicleForm.notes}
+                  onChange={(e) =>
+                    setVehicleForm({ ...vehicleForm, notes: e.target.value })
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end space-x-3 pt-3 border-t border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-sm cursor-pointer"
+                >
+                  Abbrechen
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingVehicle}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-semibold cursor-pointer shadow-md disabled:opacity-50"
+                >
+                  {savingVehicle ? "Speichert..." : "Fahrzeug speichern"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -22,6 +22,7 @@ import {
   markNotificationsRead,
   createShift,
   getReportedDamages,
+  getVehicles,
 } from "../api/employeeApi";
 
 import {
@@ -56,8 +57,6 @@ import WeeklyReportModal from "../components/employee/WeeklyReportModal";
 import EmployeeNotificationsModal from "../components/employee/EmployeeNotificationsModal";
 import EmployeeHistoryModal from "../components/employee/EmployeeHistoryModal";
 
-const VEHICLE_OPTIONS = FLEET_VEHICLES;
-
 const HOURS_24 = Array.from({ length: 24 }, (_, i) =>
   String(i).padStart(2, "0"),
 );
@@ -65,7 +64,6 @@ const MINUTES_60 = Array.from({ length: 60 }, (_, i) =>
   String(i).padStart(2, "0"),
 );
 
-// Helper: Calculate Easter Sunday (Gregorian) for movable German holidays
 function getEasterSunday(year) {
   const f = Math.floor;
   const G = year % 19;
@@ -94,7 +92,7 @@ function getGermanHolidayOrWeekend(ymdStr) {
   if (parts.length !== 3) return null;
   const [year, month, day] = parts;
   const dateObj = new Date(year, month - 1, day);
-  const dayOfWeek = dateObj.getDay(); // 0 = Sunday, 6 = Saturday
+  const dayOfWeek = dateObj.getDay();
 
   const easter = getEasterSunday(year);
   const holidays = {
@@ -126,7 +124,6 @@ function getGermanHolidayOrWeekend(ymdStr) {
   return null;
 }
 
-// Reusable 24-Hour Tablet-Friendly Time Picker (never shows AM/PM)
 function TimePicker24({ value, onChange, required, className }) {
   const [hour = "", minute = ""] = value ? value.split(":") : ["", ""];
 
@@ -183,7 +180,6 @@ function TimePicker24({ value, onChange, required, className }) {
 }
 
 export default function UnifiedEmployeeDashboard({ user, onLogout }) {
-  // 10-minute inactivity & expired token logout with live countdown timer
   const { formattedTime, isWarning } = useInactivityLogout(onLogout, true);
 
   const [rolePromptOpen, setRolePromptOpen] = useState(true);
@@ -193,6 +189,7 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
   const [shiftType, setShiftType] = useState("regulär");
   const [durationMode, setDurationMode] = useState("single");
   const [didRefuel, setDidRefuel] = useState(false);
+  const [vehicleOptions, setVehicleOptions] = useState(FLEET_VEHICLES);
 
   const [leaveStats, setLeaveStats] = useState({
     annualAllowance: 30,
@@ -247,11 +244,20 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
 
   const fetchEmployeeData = useCallback(async () => {
     try {
-      const [statsRes, notifRes, damagesRes] = await Promise.all([
+      const [statsRes, notifRes, damagesRes, kfzRes] = await Promise.all([
         getLeaveStats(),
         getNotifications().catch(() => null),
         getReportedDamages().catch(() => null),
+        getVehicles().catch(() => null),
       ]);
+
+      if (kfzRes?.vehicles && kfzRes.vehicles.length > 0) {
+        const dbPlates = kfzRes.vehicles.map((v) => v.kennzeichen);
+        const merged = Array.from(
+          new Set([...dbPlates, ...FLEET_VEHICLES]),
+        ).sort();
+        setVehicleOptions(merged);
+      }
 
       const fetchedNotifs = Array.isArray(notifRes?.notifications)
         ? notifRes.notifications
@@ -605,7 +611,6 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
         }}
       />
 
-      {/* German Holiday / Weekend Confirmation Modal */}
       {specialDayModal.open && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="bg-white text-slate-950 border-2 border-amber-500 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
@@ -765,7 +770,6 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
             <KeyRound size={15} className="text-blue-400" /> Passwort
           </button>
 
-          {/* Live 10-minute inactivity countdown timer */}
           <div
             className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-extrabold tabular-nums ${
               isWarning
@@ -842,7 +846,7 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
         </div>
       </div>
 
-      {/* COMPACT HIGH-BRIGHTNESS SHIFT SUBMISSION FORM */}
+      {/* SHIFT SUBMISSION FORM */}
       <div className="max-w-4xl mx-auto bg-white text-slate-950 border-2 border-slate-300 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
           <div>
@@ -945,7 +949,6 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
         <form onSubmit={handlePreSubmit} className="space-y-4">
           {shiftType === "regulär" ? (
             <>
-              {/* Section 1: Date & 24h Shift Times */}
               <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 space-y-3">
                 <h4 className="text-xs uppercase tracking-wider font-black text-slate-700 border-b border-slate-300 pb-1.5">
                   1. Datum & Arbeitszeit (24-Stunden)
@@ -991,7 +994,6 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
                 </div>
               </div>
 
-              {/* Section 2: Route & Vehicle Dropdown */}
               <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4 space-y-3">
                 <h4 className="text-xs uppercase tracking-wider font-black text-slate-700 border-b border-slate-300 pb-1.5">
                   2. Strecke & Fahrzeug
@@ -1021,7 +1023,7 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
                       className={inputClassName}
                     >
                       <option value="">-- Bitte Fahrzeug wählen --</option>
-                      {VEHICLE_OPTIONS.map((plate) => (
+                      {vehicleOptions.map((plate) => (
                         <option key={plate} value={plate}>
                           {plate}
                         </option>
@@ -1070,7 +1072,6 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
                 )}
               </div>
 
-              {/* Section 3: Fuel Log */}
               <div className="bg-amber-50 border-2 border-amber-400 p-3.5 sm:p-4 rounded-xl space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <span className="text-sm sm:text-base text-slate-950 font-black flex items-center gap-2">
@@ -1208,7 +1209,6 @@ export default function UnifiedEmployeeDashboard({ user, onLogout }) {
             </div>
           )}
 
-          {/* Section 4: Notes */}
           <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 sm:p-4">
             <label className={labelClassName}>Bemerkung (Optional)</label>
             <input

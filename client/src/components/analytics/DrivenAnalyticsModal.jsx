@@ -28,13 +28,33 @@ const getDriverName = (s) =>
   s.users?.name ||
   (s.employee_id ? `Mitarbeiter #${s.employee_id}` : "Unbekannt");
 
-export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
+export default function DrivenAnalyticsModal({
+  driverShifts = [],
+  vehicles = [],
+  onClose,
+}) {
   const [viewMode, setViewMode] = useState("months");
   const [selectedDriver, setSelectedDriver] = useState("all");
   const [selectedKfz, setSelectedKfz] = useState("all");
   const [groupByDriver, setGroupByDriver] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+
+  // Combine DB KFZ vehicles with static FLEET_VEHICLES fallback
+  const availableVehicles = useMemo(() => {
+    const dbPlates = (vehicles || [])
+      .map((v) => normalizeKfz(v.kennzeichen || v))
+      .filter(Boolean);
+    const shiftPlates = (driverShifts || [])
+      .map((s) => normalizeKfz(s.kfz))
+      .filter(Boolean);
+    const merged = new Set([
+      ...dbPlates,
+      ...(FLEET_VEHICLES || []).map((v) => normalizeKfz(v)).filter(Boolean),
+      ...shiftPlates,
+    ]);
+    return Array.from(merged).sort();
+  }, [vehicles, driverShifts]);
 
   const validWorkingShifts = useMemo(() => {
     return driverShifts
@@ -247,9 +267,9 @@ export default function DrivenAnalyticsModal({ driverShifts = [], onClose }) {
                 className="bg-transparent text-xs text-white font-semibold outline-none cursor-pointer"
               >
                 <option value="all" className="bg-slate-900">
-                  Alle Fahrzeuge ({FLEET_VEHICLES.length})
+                  Alle Fahrzeuge ({availableVehicles.length})
                 </option>
-                {FLEET_VEHICLES.map((plate) => (
+                {availableVehicles.map((plate) => (
                   <option key={plate} value={plate} className="bg-slate-900">
                     {plate}
                   </option>

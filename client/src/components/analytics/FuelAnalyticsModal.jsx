@@ -3,11 +3,31 @@ import { X, Fuel, Truck, Users, Calendar } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 import { toCleanDate } from "../../utils/dateUtils";
 
-export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
+export default function FuelAnalyticsModal({
+  driverShifts = [],
+  vehicles = [],
+  onClose,
+}) {
   const [activeTab, setActiveTab] = useState("vehicles");
   const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
   const [selectedKfz, setSelectedKfz] = useState("all");
+
+  // Combine DB KFZ vehicles with static FLEET_VEHICLES fallback
+  const availableVehicles = useMemo(() => {
+    const dbPlates = (vehicles || [])
+      .map((v) => normalizeKfz(v.kennzeichen || v))
+      .filter(Boolean);
+    const shiftPlates = (driverShifts || [])
+      .map((s) => normalizeKfz(s.kfz))
+      .filter(Boolean);
+    const merged = new Set([
+      ...dbPlates,
+      ...(FLEET_VEHICLES || []).map((v) => normalizeKfz(v)).filter(Boolean),
+      ...shiftPlates,
+    ]);
+    return Array.from(merged).sort();
+  }, [vehicles, driverShifts]);
 
   const fuelShifts = useMemo(
     () =>
@@ -81,7 +101,7 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
   const aggregateData = (shiftsList) => {
     const acc = {};
     if (activeTab === "vehicles") {
-      const list = selectedKfz === "all" ? FLEET_VEHICLES : [selectedKfz];
+      const list = selectedKfz === "all" ? availableVehicles : [selectedKfz];
       list.forEach((plate) => {
         acc[plate] = { name: plate, liters: 0, cost: 0, count: 0 };
       });
@@ -185,9 +205,9 @@ export default function FuelAnalyticsModal({ driverShifts = [], onClose }) {
               className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
             >
               <option value="all">
-                Alle Fahrzeuge ({FLEET_VEHICLES.length})
+                Alle Fahrzeuge ({availableVehicles.length})
               </option>
-              {FLEET_VEHICLES.map((plate) => (
+              {availableVehicles.map((plate) => (
                 <option key={plate} value={plate}>
                   {plate}
                 </option>

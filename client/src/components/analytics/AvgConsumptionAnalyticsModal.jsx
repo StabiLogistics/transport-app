@@ -5,12 +5,29 @@ import { toCleanDate } from "../../utils/dateUtils";
 
 export default function AvgConsumptionAnalyticsModal({
   driverShifts = [],
+  vehicles = [],
   onClose,
 }) {
   const [activeTab, setActiveTab] = useState("vehicles");
   const [viewMode, setViewMode] = useState("comparison");
   const [selectedMonth, setSelectedMonth] = useState("all");
   const [selectedKfz, setSelectedKfz] = useState("all");
+
+  // Combine DB KFZ vehicles with static FLEET_VEHICLES fallback
+  const availableVehicles = useMemo(() => {
+    const dbPlates = (vehicles || [])
+      .map((v) => normalizeKfz(v.kennzeichen || v))
+      .filter(Boolean);
+    const shiftPlates = (driverShifts || [])
+      .map((s) => normalizeKfz(s.kfz))
+      .filter(Boolean);
+    const merged = new Set([
+      ...dbPlates,
+      ...(FLEET_VEHICLES || []).map((v) => normalizeKfz(v)).filter(Boolean),
+      ...shiftPlates,
+    ]);
+    return Array.from(merged).sort();
+  }, [vehicles, driverShifts]);
 
   // Include shifts that have driven km OR refueling entries (from driver or co-driver)
   const validShifts = useMemo(
@@ -64,7 +81,7 @@ export default function AvgConsumptionAnalyticsModal({
   const aggregateConsumption = (shiftsList) => {
     const acc = {};
     if (activeTab === "vehicles") {
-      const list = selectedKfz === "all" ? FLEET_VEHICLES : [selectedKfz];
+      const list = selectedKfz === "all" ? availableVehicles : [selectedKfz];
       list.forEach((plate) => {
         acc[plate] = {
           name: plate,
@@ -175,9 +192,9 @@ export default function AvgConsumptionAnalyticsModal({
               className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
             >
               <option value="all">
-                Alle Fahrzeuge ({FLEET_VEHICLES.length})
+                Alle Fahrzeuge ({availableVehicles.length})
               </option>
-              {FLEET_VEHICLES.map((plate) => (
+              {availableVehicles.map((plate) => (
                 <option key={plate} value={plate}>
                   {plate}
                 </option>
