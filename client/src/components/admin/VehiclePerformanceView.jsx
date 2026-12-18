@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
-import axios from "axios";
 import {
   Truck,
   Search,
@@ -12,8 +11,7 @@ import {
 } from "lucide-react";
 import { FLEET_VEHICLES, normalizeKfz } from "../../utils/vehicles";
 import { formatDate, toCleanDate } from "../../utils/dateUtils";
-
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+import { getAdminVehicles, createAdminVehicle } from "../../api/adminApi";
 
 const getEmployeeName = (s) => {
   return (
@@ -23,6 +21,16 @@ const getEmployeeName = (s) => {
     s.name ||
     (s.employee_id ? `ID: ${s.employee_id}` : "Mitarbeiter")
   );
+};
+
+// Auto-format Kennzeichen: uppercase + insert " - " when pressing space after 1-2 letters
+const formatKennzeichenInput = (rawValue) => {
+  const upper = rawValue.toUpperCase();
+  // When user types a space right after 1 or 2 letters (e.g. "B " or "GM "), replace with " - "
+  if (/^[A-ZÄÖÜ]{1,2}\s$/.test(upper)) {
+    return `${upper.trim()} - `;
+  }
+  return upper;
 };
 
 const isWithinTimeFilter = (
@@ -101,12 +109,9 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
 
   const fetchDbVehicles = useCallback(async () => {
     try {
-      const token = localStorage.getItem("token");
-      const res = await axios.get(`${API_BASE}/admin/kfz`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.data?.success && Array.isArray(res.data.vehicles)) {
-        setDbVehicles(res.data.vehicles);
+      const data = await getAdminVehicles();
+      if (data?.success && Array.isArray(data.vehicles)) {
+        setDbVehicles(data.vehicles);
       }
     } catch (err) {
       console.warn("Could not load KFZ list from DB:", err.message);
@@ -124,14 +129,11 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
     setSavingVehicle(true);
 
     try {
-      const token = localStorage.getItem("token");
-      const res = await axios.post(`${API_BASE}/admin/kfz`, vehicleForm, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const data = await createAdminVehicle(vehicleForm);
 
-      if (res.data?.success) {
+      if (data?.success) {
         setVehicleSuccess(
-          `Fahrzeug "${res.data.vehicle.kennzeichen}" erfolgreich gespeichert!`,
+          `Fahrzeug "${data.vehicle.kennzeichen}" erfolgreich gespeichert!`,
         );
         setVehicleForm(EMPTY_VEHICLE_FORM);
         await fetchDbVehicles();
@@ -143,7 +145,8 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
       }
     } catch (err) {
       setVehicleError(
-        err.response?.data?.error || "Fehler beim Speichern des Fahrzeugs.",
+        err.response?.data?.error ||
+          `Fehler beim Speichern (${err.response?.status || "Netzwerkfehler"}).`,
       );
     } finally {
       setSavingVehicle(false);
@@ -843,15 +846,15 @@ export default function VehiclePerformanceView({ shifts = [], damages = [] }) {
                   </label>
                   <input
                     type="text"
-                    placeholder="B - CW 8201"
+                    placeholder="GM - CW 8201"
                     value={vehicleForm.kennzeichen}
                     onChange={(e) =>
                       setVehicleForm({
                         ...vehicleForm,
-                        kennzeichen: e.target.value,
+                        kennzeichen: formatKennzeichenInput(e.target.value),
                       })
                     }
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white uppercase"
                     required
                   />
                 </div>
