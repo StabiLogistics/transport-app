@@ -27,7 +27,7 @@ import {
   deleteAdminShift,
   updateAdminShift,
   createAdminUser,
-  getAdminKfz,
+  getAdminVehicles,
 } from "../api/adminApi";
 import UserManagement from "../components/admin/UserManagement.jsx";
 import DrivenAnalyticsModal from "../components/analytics/DrivenAnalyticsModal.jsx";
@@ -312,8 +312,8 @@ export default function AdminDashboard({ onLogout }) {
       const [data, damagesData, kfzData] = await Promise.all([
         getAdminKpis(),
         getVehicleDamages().catch(() => null),
-        typeof getAdminKfz === "function"
-          ? getAdminKfz().catch(() => null)
+        typeof getAdminVehicles === "function"
+          ? getAdminVehicles().catch(() => null)
           : Promise.resolve(null),
       ]);
 
