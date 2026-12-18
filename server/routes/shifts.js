@@ -9,19 +9,91 @@ const path = require("path");
 const ensureFuelPricePerLiterColumn = async () => {
   try {
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS kfz (
+        id SERIAL PRIMARY KEY,
+        kennzeichen VARCHAR(50) UNIQUE NOT NULL,
+        brand VARCHAR(100),
+        model VARCHAR(100),
+        year INT,
+        vin VARCHAR(50),
+        fuel_type VARCHAR(50) DEFAULT 'Diesel',
+        initial_km INT DEFAULT 0,
+        tuev_date DATE,
+        status VARCHAR(32) DEFAULT 'active',
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
       DO $$
       BEGIN
         IF EXISTS (
           SELECT FROM information_schema.tables WHERE table_name = 'fuel_logs'
         ) THEN
           ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS price_per_liter NUMERIC(10, 3) DEFAULT 0;
+          ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS kfz_id INT REFERENCES kfz(id) ON DELETE SET NULL;
+        END IF;
+        IF EXISTS (
+          SELECT FROM information_schema.tables WHERE table_name = 'shifts'
+        ) THEN
+          ALTER TABLE shifts ADD COLUMN IF NOT EXISTS kfz_id INT REFERENCES kfz(id) ON DELETE SET NULL;
+        END IF;
+        IF EXISTS (
+          SELECT FROM information_schema.tables WHERE table_name = 'vehicle_inspections'
+        ) THEN
+          ALTER TABLE vehicle_inspections ADD COLUMN IF NOT EXISTS kfz_id INT REFERENCES kfz(id) ON DELETE SET NULL;
         END IF;
       END $$;
     `);
   } catch (err) {
-    console.warn("Could not ensure price_per_liter column:", err.message);
+    console.warn("Could not ensure columns:", err.message);
   }
 };
+
+const resolveKfzId = async (plate) => {
+  if (
+    !plate ||
+    !String(plate).trim() ||
+    String(plate).toUpperCase() === "N/A"
+  ) {
+    return null;
+  }
+  const cleanPlate = String(plate).trim().toUpperCase();
+  const existing = await pool.query(
+    "SELECT id FROM kfz WHERE UPPER(TRIM(kennzeichen)) = $1 LIMIT 1",
+    [cleanPlate],
+  );
+  if (existing.rows.length > 0) return existing.rows[0].id;
+
+  const inserted = await pool.query(
+    "INSERT INTO kfz (kennzeichen) VALUES ($1) ON CONFLICT (kennzeichen) DO NOTHING RETURNING id",
+    [cleanPlate],
+  );
+  if (inserted.rows.length > 0) return inserted.rows[0].id;
+
+  const retry = await pool.query(
+    "SELECT id FROM kfz WHERE UPPER(TRIM(kennzeichen)) = $1 LIMIT 1",
+    [cleanPlate],
+  );
+  return retry.rows.length > 0 ? retry.rows[0].id : null;
+};
+
+// GET active vehicles for Employee Dashboard dropdown
+router.get("/kfz", verifyToken, async (req, res) => {
+  try {
+    await ensureFuelPricePerLiterColumn();
+    const result = await pool.query(
+      `SELECT id, kennzeichen, brand, model, status
+       FROM kfz
+       WHERE status IS NULL OR status <> 'inactive'
+       ORDER BY kennzeichen ASC`,
+    );
+    res.json({ success: true, vehicles: result.rows });
+  } catch (err) {
+    console.error("Error fetching KFZ list:", err.message);
+    res
+      .status(500)
+      .json({ success: false, error: "Server error while fetching vehicles." });
+  }
+});
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -272,16 +344,19 @@ router.post("/shifts", verifyToken, async (req, res) => {
       });
     }
 
+    // Resolve KFZ foreign key id
+    const kfzId = await resolveKfzId(kfz);
+
     // Handle Regular Working Shift
     const d = datesList[0];
     const startKm = parseInt(abfahrt_km, 10) || 0;
     const endKm = parseInt(ankunft_km, 10) || 0;
 
-    // 1. Insert Core Shift Record (drove_km is GENERATED ALWAYS in schema.sql)
+    // 1. Insert Core Shift Record
     const shiftResult = await pool.query(
       `INSERT INTO shifts 
-        (employee_id, date, shift_start, shift_end, total_hours, tour, kfz, shift_type, approval_status, abfahrt_km, ankunft_km, bemerkung, role_played)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        (employee_id, date, shift_start, shift_end, total_hours, tour, kfz, kfz_id, shift_type, approval_status, abfahrt_km, ankunft_km, bemerkung, role_played)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *;`,
       [
         userId,
@@ -291,6 +366,7 @@ router.post("/shifts", verifyToken, async (req, res) => {
         totalHours,
         tour,
         kfz,
+        kfzId,
         "regulär",
         "approved",
         startKm,
@@ -306,12 +382,13 @@ router.post("/shifts", verifyToken, async (req, res) => {
     if (inspection_data) {
       await pool.query(
         `INSERT INTO vehicle_inspections 
-          (shift_id, employee_id, kfz, date, tires_ok, lights_ok, fluids_ok, cleanliness_ok, has_damage, damage_notes, damage_photo_url)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          (shift_id, employee_id, kfz, kfz_id, date, tires_ok, lights_ok, fluids_ok, cleanliness_ok, has_damage, damage_notes, damage_photo_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           newShiftId,
           userId,
           kfz,
+          kfzId,
           d,
           inspection_data.tires_ok ?? true,
           inspection_data.lights_ok ?? true,
@@ -333,12 +410,13 @@ router.post("/shifts", verifyToken, async (req, res) => {
     if (litersVal > 0 || tankenKmVal > 0 || costVal > 0) {
       await pool.query(
         `INSERT INTO fuel_logs 
-          (shift_id, employee_id, kfz, date, tanken_km, liters, cost, price_per_liter)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          (shift_id, employee_id, kfz, kfz_id, date, tanken_km, liters, cost, price_per_liter)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           newShiftId,
           userId,
           kfz,
+          kfzId,
           d,
           tankenKmVal,
           litersVal,
